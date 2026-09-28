@@ -642,13 +642,35 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     aim.position.copy(aimTarget);
   }
 
-  // Contact cursor, moved with WASD / arrows (or by dragging the ball widget).
+  // EA FC-style contact cursor: a bracket box drawn over the ball itself, with the strike
+  // dot inside and the shot name underneath. Shown only while you're lining up the kick.
+  const onScreen = new THREE.Vector3();
+  function updateBallCursor() {
+    const show = state === 'idle' && taker.ready();
+    ui.contact.parentElement.classList.toggle('hidden', !show);
+    if (!show) return;
+    onScreen.copy(ball.position).project(camera);
+    const rect = canvas.getBoundingClientRect();
+    const x = rect.left + (onScreen.x + 1) / 2 * rect.width;
+    const y = rect.top + (1 - onScreen.y) / 2 * rect.height;
+    // Ball's on-screen radius in pixels, from its distance and the camera's field of view.
+    const distance = camera.position.distanceTo(ball.position);
+    const pixels = ballRadius / (distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * rect.height / 2;
+    const size = Math.max(48, pixels * 2.8); // never too small to see or drag
+    const style = ui.contact.parentElement.style;
+    style.transform = `translate(${x}px, ${y}px)`;
+    style.setProperty('--size', `${size}px`);
+  }
+
+  // Contact cursor, moved with WASD / arrows (or by dragging the box on the ball).
   function setContact(x, y) {
     const length = Math.hypot(x, y);
     const limit = 0.95;
     contact.x = length > limit ? (x / length) * limit : x;
     contact.y = length > limit ? (y / length) * limit : y;
-    ui.contactDot.style.transform = `translate(${contact.x * 26}px, ${-contact.y * 26}px)`;
+    // The cursor box scales with the ball on screen, so place the dot in percentages.
+    ui.contactDot.style.left = `${50 + contact.x * 40}%`;
+    ui.contactDot.style.top = `${50 - contact.y * 40}%`;
     const name = shotName(contact, charging ? charge : PREVIEW_POWER);
     ui.shotType.textContent = name;
     ui.contact.setAttribute('aria-valuetext', `${name}, ${Math.round(contact.x * 100)} right, ${Math.round(contact.y * 100)} up`);
@@ -685,6 +707,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     }
     if (state === 'idle') updateContact(dt);
     updateGuide();
+    updateBallCursor();
 
     // Pose the keeper first, so this frame's physics collides with where his body is now.
     updateKeeper(dt);

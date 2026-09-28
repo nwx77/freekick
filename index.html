@@ -33,11 +33,16 @@
     <div id="message" role="status"></div>
     <aside id="calibration-root"></aside>
 
-    <section id="shot-panel" aria-label="Free-kick controls">
-      <div class="contact-wrap">
-        <div id="contact" role="slider" tabindex="0" aria-label="Ball contact point. Use W A S D or arrow keys, or drag." aria-valuetext="Centre"><i id="contact-dot"></i></div>
-        <span id="shot-type">DRIVEN</span>
+    <!-- Contact cursor, positioned over the ball each frame -->
+    <div class="contact-wrap hidden">
+      <div id="contact" role="slider" tabindex="0" aria-label="Ball contact point. Use W A S D or arrow keys, or drag." aria-valuetext="Centre">
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <i id="contact-dot"></i>
       </div>
+      <span id="shot-type">DRIVEN</span>
+    </div>
+
+    <section id="shot-panel" aria-label="Free-kick controls">
       <div class="power"><span>POWER</span><i><em class="overhit"></em><b id="power-bar"></b></i></div>
       <div id="styles" role="group" aria-label="Run-up style">
         <span>RUN-UP <kbd>Q</kbd></span>
