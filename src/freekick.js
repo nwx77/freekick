@@ -9,7 +9,7 @@ const BASE_BALL_RADIUS = 0.11;
 const PREVIEW_POWER = 0.6; // power the guide assumes until you start charging
 const CONTACT_SPEED = 1.1; // contact cursor travel per second with WASD / arrows
 const KNUCKLE_WOBBLE = 3.5; // m/s² of erratic swerve on a spinless, fast strike
-const RESET_DELAY = { goal: 2.8, miss: 1.3 }; // seconds of game time after the result
+
 const CLEAR_MISS = 1.5; // m outside the frame at which a shot is called wide/over straight away
 
 // Net surfaces soak up most of the ball's energy instead of bouncing it back out.
@@ -34,6 +34,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const contact = { x: 0, y: 0 }; // strike point on the ball, kept between shots like EA FC
   const heldKeys = new Set();
   let resetTimer = 0;
+  let reactionWait = 0;
   let attempts = 0;
   let goals = 0;
   let predictedX = 0;
@@ -305,7 +306,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
     }
     taker.onOutcome(result);
-    resetTimer = RESET_DELAY[result];
+    // Scene length after the result: at least the min time, then wait for any defeat
+    // animation to finish, but never past the max. Set max = min for a fixed length.
+    const min = result === 'goal' ? settings.goalMinTime : settings.missMinTime;
+    const max = result === 'goal' ? settings.goalMaxTime : settings.missMaxTime;
+    resetTimer = Math.max(0.05, min);
+    reactionWait = Math.max(0, max - min);
   }
 
   function bounce(normal, restitution, friction = 1) {
@@ -673,7 +679,15 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
     updateKicker(dt);
     stadium.crowd.update(dt);
-    if (resetTimer > 0 && (resetTimer -= dt) <= 0) reset();
+    if (resetTimer > 0) {
+      resetTimer -= dt;
+      if (resetTimer <= 0) {
+        // Let a defeat reaction finish before resetting, with a safety cap.
+        const reacting = taker.reacting() || goalkeeper.reacting();
+        if (reacting && (reactionWait -= dt) > 0) resetTimer = 1e-6;
+        else reset();
+      }
+    }
     updateCamera();
     if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
   }

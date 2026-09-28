@@ -21,17 +21,24 @@ export const DEFAULTS = Object.freeze({
   // Kicker vs ball: body distance when placing, and at foot contact (plus sideways offset,
   // + = his body further to the ball's left, since he strikes with his right foot).
   placeDistance: -0.01,
-  strikeDistance: 0,
+  strikeDistance: 0.14,
   strikeSide: 0,
   runupAngle: 39,
-  animationSpeed: 1.35,
+  animationSpeed: 1.45,
   keeperScale: 1.27,
   keeperDepth: 3.35,
   // Difficulty: his save odds come from how much ground he can cover (skill; 1 = elite pro,
   // ~4.6 m/s in a dive) in the time he has after reacting.
   keeperReaction: 0.05,
-  keeperSkill: 0.85,
+  keeperSkill: 0.9,
   showKeeperBody: 0, // dev overlay of the capsules saves actually use
+  // Scene timing (seconds) after the result. The reset waits at least min, then for any
+  // defeat animation to finish, capped at max. Set max = min for a fixed length.
+  goalMinTime: 0.5,
+  goalMaxTime: 1.1,
+  missMinTime: 0.6,
+  missMaxTime: 1.8,
+  keeperLieTime: 0.4,
   // Ball flight: multipliers on real aerodynamics (1 = physically realistic), and how much
   // of the flight path the aim guide draws (1 = all the way to the goal line).
   magnus: 1,
@@ -67,6 +74,11 @@ const SECTIONS = [
   ['BALL PHYSICS', [
     ['magnus', 'Spin strength (Magnus)', 0, 2, .05], ['drag', 'Air drag', 0, 2, .05],
     ['guideLength', 'Aim guide length', 0, 1, .05]
+  ]],
+  ['SCENE TIMING', [
+    ['goalMinTime', 'Goal: min time (s)', .3, 6, .1], ['goalMaxTime', 'Goal: max time (s)', .3, 8, .1],
+    ['missMinTime', 'Miss: min time (s)', .3, 6, .1], ['missMaxTime', 'Miss: max time (s)', .3, 8, .1],
+    ['keeperLieTime', 'Keeper stays down (s)', 0, 3, .1]
   ]],
   ['KEEPER & CAMERA', [
     ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],

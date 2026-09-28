@@ -14,7 +14,8 @@ const ANIMATIONS = {
   pass: 'soccer-pass.fbx',
   strikeJog: 'strike foward jog.fbx',
   keeperIdle: 'goalkeeper idle.fbx',
-  keeperMiss: 'goalkeeper miss.fbx',
+  keeperDefeat: 'goalkeeper-defeat.fbx', // keeper, after conceding
+  playerDefeat: 'player-defeat.fbx',     // kicker, after missing
   // Keeper saves. Which side each one goes is read from its root motion at load time,
   // so the file names don't have to be right. Clips that run far off the line are left out.
   saveCenter: 'goalkeeper catch (4).fbx',
@@ -24,7 +25,6 @@ const ANIMATIONS = {
   diveB: 'goalkeeper diving save.fbx',
   sidestepA: 'goalkeeper sidestep.fbx',
   sidestepB: 'goalkeeper sidestep (2).fbx',
-  jog: 'jog forward.fbx',
   standUp: 'standing up.fbx'
 };
 
@@ -33,13 +33,18 @@ const ANIMATIONS = {
 // shot, so his body travels exactly when the animation leaps.
 function splitRootMotion(source) {
   const clip = source.clone();
-  let motion = { times: new Float32Array([0]), x: new Float32Array([0]), z: new Float32Array([0]) };
+  let motion = { times: new Float32Array([0]), x: new Float32Array([0]), z: new Float32Array([0]), lowTime: 0, lowY: Infinity };
   for (const track of clip.tracks) {
     if (!/Hips\.position$/.test(track.name)) continue;
     const [startX, , startZ] = track.values;
     const count = track.times.length;
-    motion = { times: Float32Array.from(track.times), x: new Float32Array(count), z: new Float32Array(count) };
+    motion = { times: Float32Array.from(track.times), x: new Float32Array(count), z: new Float32Array(count), lowTime: 0, lowY: Infinity };
     for (let key = 0; key < count; key++) {
+      // Lowest hip point (cm): for dives, the moment he's on the ground.
+      if (track.values[key * 3 + 1] < motion.lowY) {
+        motion.lowY = track.values[key * 3 + 1];
+        motion.lowTime = track.times[key];
+      }
       motion.x[key] = track.values[key * 3] - startX; // centimetres, character space
       motion.z[key] = track.values[key * 3 + 2] - startZ;
       track.values[key * 3] = startX;

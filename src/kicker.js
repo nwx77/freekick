@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createCharacter, playAnimation, sampleRoot } from './assets.js';
 
 // The free-taker's routine:
-//   placing → walkback → stance (you aim here) → runup → kicking → jogging / stopped
+//   placing → walkback → stance (you aim here) → runup → kicking → watching
+//   → celebrating (goal: sprint off) / reacting (miss: defeat) → stopped
 // Place + walk back only play when the kick spot changes, and can be skipped.
 //
 // Run-up styles change how he runs in, and nudge the shot:
@@ -24,7 +25,6 @@ const STRIKES = [
 ];
 const strikeFor = power => STRIKES.find(s => power <= s.upTo).clip;
 
-const JOG_SPEED = 2.6; // "jog forward" covers ~2.15 m per 0.83 s loop at player scale 1
 const WALK_BACK_RATE = 1.8; // the real walk-back is slow; play it faster
 const PLACE_RATE = 1.4;
 const STRIKE_LEAD = 0.45; // seconds of the kick clip before contact to blend in at (plant step + swing)
@@ -207,20 +207,24 @@ export function createKicker(assets) {
         phase = 'watching';
         playAnimation(root, assets, 'stance', { fade: 0.3 });
       }
-    } else if (clip === assets.clips.keeperMiss && phase === 'reacting') {
+    } else if (clip === assets.clips.playerDefeat && phase === 'reacting') {
       phase = 'stopped';
       playAnimation(root, assets, 'stance', { fade: 0.4 });
     }
   });
 
-  // Goal: run off to celebrate. Miss or save: hands on head, then stand.
+  // Goal: sprint off to celebrate. Miss or save: defeat, then stand.
   function react() {
     if (outcome === 'goal') {
-      phase = 'jogging';
-      playAnimation(root, assets, 'jog', { fade: 0.3 });
+      // Peel away to a random side, like running to the corner flag, not after the ball.
+      const side = Math.random() < 0.5 ? 1 : -1;
+      const angle = side * THREE.MathUtils.degToRad(55 + Math.random() * 40);
+      jogDirection.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+      phase = 'celebrating';
+      playAnimation(root, assets, 'sprint', { fade: 0.25 });
     } else {
       phase = 'reacting';
-      playAnimation(root, assets, 'keeperMiss', { loop: false, speed: 1.1, fade: 0.25 });
+      playAnimation(root, assets, 'playerDefeat', { loop: false, fade: 0.3 });
     }
   }
 
@@ -268,10 +272,10 @@ export function createKicker(assets) {
         run.contactFired = true;
         event = 'contact';
       }
-    } else if (phase === 'jogging') {
-      // Celebration run, off toward the goal.
+    } else if (phase === 'celebrating') {
+      // Sprint off after the goal, at the sprint clip's own pace so his feet match.
       root.rotation.y = THREE.MathUtils.damp(root.rotation.y, Math.atan2(-jogDirection.x, -jogDirection.z), 6, dt);
-      root.position.addScaledVector(jogDirection, JOG_SPEED * scale * dt);
+      root.position.addScaledVector(jogDirection, clipSpeed('sprint') * dt);
     }
     return event;
   }
@@ -284,6 +288,8 @@ export function createKicker(assets) {
     onOutcome,
     update,
     ready: () => phase === 'stance',
+    // Still striking, watching, or in the defeat reaction: the reset waits for this.
+    reacting: () => phase === 'kicking' || phase === 'watching' || phase === 'reacting',
     inIntro: () => phase === 'placing' || phase === 'walkback'
   };
 }

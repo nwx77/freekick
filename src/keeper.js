@@ -241,19 +241,46 @@ export function createKeeper(assets) {
   /** Where a caught ball sits: between his gloves. */
   const holdPoint = out => out.addVectors(capsules[1].b, capsules[2].b).multiplyScalar(0.5);
 
+  // The save clips already land and get back up by their last frame, so a save just ends in
+  // idle. Beaten by a goal, he stays down instead: the dive freezes at its lowest point (see
+  // update), then he gets up with 'standUp' (which starts lying down) and shows his defeat.
   mixer.addEventListener('finished', ({ action }) => {
     const name = Object.keys(assets.clips).find(key => assets.clips[key] === action.getClip());
-    if (!SAVE_CLIPS.has(name) || phase !== 'dive') return;
-    phase = 'down';
-    if (outcome === 'goal') playAnimation(root, assets, 'keeperMiss', { loop: false, speed: 1.2, fade: 0.2 });
-    else if (dive.kind === 'dive') playAnimation(root, assets, 'standUp', { loop: false, speed: 1.1, fade: 0.2 });
-    else playAnimation(root, assets, 'keeperIdle', { fade: 0.3 });
+    if (SAVE_CLIPS.has(name) && phase === 'dive') {
+      phase = 'down';
+      if (outcome === 'goal') playAnimation(root, assets, 'keeperDefeat', { loop: false, fade: 0.25 });
+      else playAnimation(root, assets, 'keeperIdle', { fade: 0.3 });
+    } else if (name === 'standUp' && phase === 'getup') {
+      phase = 'down';
+      playAnimation(root, assets, 'keeperDefeat', { loop: false, fade: 0.25 });
+    } else if (name === 'keeperDefeat' && phase === 'down') {
+      phase = 'done';
+      playAnimation(root, assets, 'keeperIdle', { fade: 0.4 });
+    }
   });
+
+  let lying = 0;
 
   function onGoal() {
     outcome = 'goal';
-    // Mid-dive he finishes the dive first; the finished handler plays the reaction.
-    if (phase !== 'dive') playAnimation(root, assets, 'keeperMiss', { loop: false, speed: 1.2, fade: 0.15 });
+    // Mid-dive he carries on down (update freezes him on the ground); otherwise react now.
+    if (phase !== 'dive') {
+      phase = 'down';
+      playAnimation(root, assets, 'keeperDefeat', { loop: false, fade: 0.2 });
+    }
+  }
+
+  function updateBeaten(dt, settings) {
+    const action = root.userData.action;
+    if (phase === 'dive' && outcome === 'goal' && dive.motion.lowY < 40 && action.time >= dive.motion.lowTime) {
+      action.paused = true; // on the ground, watching it go in
+      root.position.y = 0;
+      phase = 'lying';
+      lying = settings.keeperLieTime;
+    } else if (phase === 'lying' && (lying -= dt) <= 0) {
+      phase = 'getup';
+      playAnimation(root, assets, 'standUp', { loop: false, speed: 1.5, fade: 0.2 });
+    }
   }
 
   /**
@@ -286,6 +313,7 @@ export function createKeeper(assets) {
       if (shot && !outcome) adjustDive(settings, shot, dt);
       followDive();
     }
+    updateBeaten(dt, settings);
 
     // Refresh the body capsules from this frame's pose.
     root.updateMatrixWorld(true);
@@ -329,5 +357,8 @@ export function createKeeper(assets) {
     });
   }
 
-  return { root, overlay, capsules, reset, prepare, update, onGoal, stretch, holdPoint, planShot, plan: () => plan };
+  // After a goal: until his defeat animation has played out. The reset waits for this.
+  const reacting = () => outcome === 'goal' && phase !== 'done';
+
+  return { root, overlay, capsules, reset, prepare, update, onGoal, stretch, holdPoint, planShot, plan: () => plan, reacting };
 }
