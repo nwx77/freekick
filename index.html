@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#06110c" />
+  <title>FreeKick Lab — Stadium Test</title>
+</head>
+<body>
+  <main id="app">
+    <div id="viewport" aria-label="Three-dimensional free-kick game"></div>
+    <header id="hud">
+      <div class="brand">FREEKICK <em>LAB</em><span>STADIUM TEST BUILD</span></div>
+      <div class="score"><strong id="goals">0</strong><small>GOALS</small></div>
+      <div class="attempts"><b id="attempts">0</b> KICKS</div>
+    </header>
+
+    <section id="loading" aria-live="polite">
+      <div><strong>LOADING STADIUM</strong><span id="loading-label">0%</span><i><b id="loading-bar"></b></i><small>Large test asset · first load may take a moment</small></div>
+    </section>
+
+    <div id="message" role="status"></div>
+    <aside id="calibration-root"></aside>
+
+    <section id="shot-panel" aria-label="Free-kick controls">
+      <label><span>LEFT</span><b>CURVE</b><span>RIGHT</span><input id="curve" type="range" min="-1" max="1" step="0.05" value="0" /></label>
+      <div class="power"><span>POWER</span><i><b id="power-bar"></b></i></div>
+      <button id="shoot" type="button"><strong>HOLD TO SHOOT</strong><small>SPACE or mouse</small></button>
+      <button id="reset-shot" type="button">RESET BALL</button>
+    </section>
+    <p id="hint"><kbd>MOUSE</kbd> aim · <kbd>A/D</kbd> curve · <kbd>SPACE</kbd> shoot · <kbd>R</kbd> reset</p>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

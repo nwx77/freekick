@@ -1,0 +1,148 @@
+const STORAGE_KEY = 'freekick-lab-clean-calibration';
+
+export const DEFAULTS = Object.freeze({
+  stadiumScale: 5.17,
+  stadiumX: 0.24,
+  stadiumY: 0,
+  stadiumZ: 0,
+  stadiumYaw: 90,
+  goalLine: -38.8,
+  // Matched on screen to the stadium's goal frame at map scale 5.17.
+  goalX: 0,
+  goalWidth: 8.8,
+  goalHeight: 3.15,
+  netDepth: 2.6,
+  postRadius: 0.08,
+  showGoalBox: 1,
+  kickX: -4.2,
+  kickZ: -15.35,
+  ballScale: 1.65,
+  playerScale: 1.16,
+  playerX: -0.32,
+  playerY: -0.06,
+  playerZ: 0.9,
+  playerYaw: 180,
+  kickDistance: 3.35,
+  runupAngle: 39,
+  contactTime: 0.85,
+  animationSpeed: 0.9,
+  keeperScale: 1,
+  keeperDepth: 0.2,
+  cameraX: 0.6,
+  cameraHeight: 3.6,
+  cameraDistance: 11.2,
+  cameraLookY: 1.45
+});
+
+const SECTIONS = [
+  ['STADIUM ALIGNMENT', [
+    ['stadiumScale', 'Map scale', 2, 6, .01], ['stadiumX', 'Map X', -10, 10, .05],
+    ['stadiumY', 'Map Y', -5, 5, .02], ['stadiumZ', 'Map Z', -15, 15, .05],
+    ['stadiumYaw', 'Map rotation', 0, 360, 1]
+  ]],
+  ['GOAL AREA', [
+    ['showGoalBox', 'Show goal box', 'toggle'],
+    ['goalLine', 'Goal line Z', -50, -10, .05], ['goalX', 'Goal center X', -5, 5, .02],
+    ['goalWidth', 'Goal width', 5, 14, .02], ['goalHeight', 'Goal height', 1.5, 5, .02],
+    ['netDepth', 'Net depth', .5, 5, .05], ['postRadius', 'Post thickness', .02, .3, .01]
+  ]],
+  ['BALL & KICK SPOT', [
+    ['kickX', 'Ball X', -12, 12, .05], ['kickZ', 'Ball Z', -25, 10, .05],
+    ['ballScale', 'Ball scale', .5, 3, .01], ['kickDistance', 'Run-up distance', 1.2, 6, .05],
+    ['runupAngle', 'Run-up angle', -80, 80, 1]
+  ]],
+  ['PLAYER & ANIMATION', [
+    ['playerScale', 'Player scale', .5, 2, .01], ['playerX', 'Model X', -2, 2, .02],
+    ['playerY', 'Model Y', -2, 2, .02], ['playerZ', 'Model Z', -2, 2, .02],
+    ['playerYaw', 'Model facing', 0, 360, 1], ['contactTime', 'Ball contact', .25, 1.5, .01],
+    ['animationSpeed', 'Animation speed', .4, 3, .05]
+  ]],
+  ['KEEPER & CAMERA', [
+    ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],
+    ['cameraX', 'Camera X', -10, 10, .1], ['cameraHeight', 'Camera height', 1, 15, .1],
+    ['cameraDistance', 'Camera distance', 2, 25, .1], ['cameraLookY', 'Camera look height', 0, 6, .05]
+  ]]
+];
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!saved) return { ...DEFAULTS };
+    return Object.fromEntries(Object.entries(DEFAULTS).map(([key, fallback]) => [
+      key,
+      Number.isFinite(Number(saved[key])) ? Number(saved[key]) : fallback
+    ]));
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function createCalibration(container, onChange) {
+  let settings = loadSettings();
+  const details = document.createElement('details');
+  details.id = 'calibration';
+  details.innerHTML = '<summary>CALIBRATION <span>DEV</span></summary><div class="calibration-body"></div>';
+  const body = details.querySelector('.calibration-body');
+
+  for (const [title, controls] of SECTIONS) {
+    const fieldset = document.createElement('fieldset');
+    fieldset.innerHTML = `<legend>${title}</legend>`;
+    for (const [key, label, min, max, step] of controls) {
+      const row = document.createElement('label');
+      if (min === 'toggle') {
+        row.className = 'toggle';
+        row.innerHTML = `<span>${label}</span><input type="checkbox" ${settings[key] ? 'checked' : ''} />`;
+        const box = row.querySelector('input');
+        box.addEventListener('change', () => {
+          settings[key] = box.checked ? 1 : 0;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+          onChange({ ...settings });
+        });
+        fieldset.append(row);
+        continue;
+      }
+      row.innerHTML = `<span>${label}</span><input class="value" type="number" step="${step}" value="${settings[key]}" aria-label="${label} value" /><input type="range" min="${min}" max="${max}" step="${step}" value="${settings[key]}" aria-label="${label}" />`;
+      const [number, slider] = row.querySelectorAll('input');
+      const commit = value => {
+        settings[key] = value;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        onChange({ ...settings });
+      };
+      slider.addEventListener('input', () => {
+        number.value = slider.value;
+        commit(Number(slider.value));
+      });
+      // Typed values may go past the slider range; the slider just pins at its end.
+      number.addEventListener('change', () => {
+        const value = Number(number.value);
+        if (number.value.trim() === '' || !Number.isFinite(value)) {
+          number.value = settings[key];
+          return;
+        }
+        slider.value = value;
+        commit(value);
+      });
+      number.addEventListener('keydown', event => { if (event.key === 'Enter') number.blur(); });
+      fieldset.append(row);
+    }
+    body.append(fieldset);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'calibration-actions';
+  actions.innerHTML = '<button type="button" data-reset>RESET</button><button type="button" data-copy>COPY VALUES</button>';
+  actions.querySelector('[data-reset]').addEventListener('click', () => {
+    settings = { ...DEFAULTS };
+    localStorage.removeItem(STORAGE_KEY);
+    details.remove();
+    createCalibration(container, onChange);
+    onChange({ ...settings });
+  });
+  actions.querySelector('[data-copy]').addEventListener('click', async () => {
+    const text = JSON.stringify(settings, null, 2);
+    try { await navigator.clipboard.writeText(text); } catch { prompt('Copy calibration values:', text); }
+  });
+  body.append(actions);
+  container.replaceChildren(details);
+  return { settings: { ...settings } };
+}

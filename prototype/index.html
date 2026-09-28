@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07140f" />
+    <title>FreeKick Lab — Build. Shoot. Challenge.</title>
+  </head>
+  <body>
+    <main id="game" data-mode="play" aria-label="Free-kick testing game">
+      <header id="hud" aria-live="polite">
+        <div class="brand">FREEKICK <em>LAB</em><span>BUILD · SHOOT · CHALLENGE</span></div>
+        <div class="scoreboard"><strong id="score">0</strong><small>POINTS</small></div>
+        <div class="stats"><span><b id="best">0</b> BEST</span><span><b id="attempts">0</b> KICKS</span></div>
+      </header>
+
+      <aside id="editor" hidden aria-label="Free-kick builder">
+        <div class="mode-tabs" role="group" aria-label="Game mode">
+          <button class="active" data-mode-button="edit" type="button">BUILD</button>
+          <button data-mode-button="play" type="button">PLAY</button>
+        </div>
+
+        <div class="build-only">
+          <div class="section-heading"><span>PLACE OBJECTS</span><b id="object-count">0 / 24</b></div>
+          <div id="palette" role="group" aria-label="Object tools">
+            <button class="active" data-tool="select" type="button"><i>↖</i><span>Select</span></button>
+            <button data-tool="wall" type="button"><i>♟</i><span>Player</span></button>
+            <button data-tool="crate" type="button"><i>□</i><span>Box</span></button>
+            <button data-tool="cone" type="button"><i>△</i><span>Cone</span></button>
+            <button data-tool="target" type="button"><i>◎</i><span>Target</span></button>
+            <button data-tool="ball" type="button"><i>●</i><span>Ball spot</span></button>
+          </div>
+
+          <div id="selection" hidden>
+            <span>SELECTED: <b id="selected-name">OBJECT</b></span>
+            <button id="delete-selected" type="button">DELETE</button>
+          </div>
+
+          <label class="toggle-row" for="keeper-toggle">
+            <span><b>GOALKEEPER</b><small>Moves and blocks shots</small></span>
+            <input id="keeper-toggle" type="checkbox" checked />
+            <i aria-hidden="true"></i>
+          </label>
+
+          <p id="builder-help">Choose an object, then click the pitch. Use Select to drag or delete it.</p>
+
+          <div class="setup-actions">
+            <button id="sample-setup" type="button">LOAD SAMPLE</button>
+            <button id="clear-setup" type="button">CLEAR</button>
+          </div>
+        </div>
+
+        <div class="play-only play-summary">
+          <strong>YOUR SETUP IS LOCKED</strong>
+          <span>Aim at the goal, add curve, then hold to charge.</span>
+        </div>
+
+        <div class="share-block">
+          <button id="share" type="button">COPY CHALLENGE LINK</button>
+          <small id="share-status">Your setup + best score</small>
+        </div>
+      </aside>
+
+      <details id="calibration" open>
+        <summary>TEST PANEL <span>LIVE CALIBRATION</span></summary>
+        <div class="calibration-body">
+          <fieldset>
+            <legend>PLAYER MODEL</legend>
+            <label>Scale <output data-output="characterScale">1.00</output><input data-calibration="characterScale" type="range" min="0.25" max="2.5" step="0.01" value="1" /></label>
+            <label>Offset X <output data-output="modelX">0.00</output><input data-calibration="modelX" type="range" min="-2" max="2" step="0.01" value="0" /></label>
+            <label>Offset Y <output data-output="modelY">0.00</output><input data-calibration="modelY" type="range" min="-2" max="2" step="0.01" value="0" /></label>
+            <label>Offset Z <output data-output="modelZ">0.00</output><input data-calibration="modelZ" type="range" min="-2" max="2" step="0.01" value="0" /></label>
+            <label>Facing <output data-output="modelYaw">180°</output><input data-calibration="modelYaw" type="range" min="0" max="360" step="1" value="180" /></label>
+          </fieldset>
+          <fieldset>
+            <legend>FREE KICK</legend>
+            <label>Ball size <output data-output="ballScale">1.00</output><input data-calibration="ballScale" type="range" min="0.5" max="4" step="0.01" value="1" /></label>
+            <label>Kicker distance <output data-output="kickerDistance">3.20</output><input data-calibration="kickerDistance" type="range" min="1.2" max="7" step="0.05" value="3.2" /></label>
+            <label>Contact time <output data-output="contactTime">0.62s</output><input data-calibration="contactTime" type="range" min="0.25" max="1.5" step="0.01" value="0.62" /></label>
+            <label>Animation speed <output data-output="animationSpeed">1.90×</output><input data-calibration="animationSpeed" type="range" min="0.4" max="3" step="0.05" value="1.9" /></label>
+            <label>Keeper depth <output data-output="keeperDepth">1.25</output><input data-calibration="keeperDepth" type="range" min="0.3" max="4" step="0.05" value="1.25" /></label>
+          </fieldset>
+          <fieldset>
+            <legend>CAMERA</legend>
+            <label>Height <output data-output="cameraHeight">6.30</output><input data-calibration="cameraHeight" type="range" min="2" max="18" step="0.1" value="6.3" /></label>
+            <label>Distance <output data-output="cameraDistance">10.20</output><input data-calibration="cameraDistance" type="range" min="3" max="25" step="0.1" value="10.2" /></label>
+          </fieldset>
+          <div class="calibration-actions"><button id="reset-calibration" type="button">RESET VALUES</button><button id="copy-calibration" type="button">COPY VALUES</button></div>
+        </div>
+      </details>
+
+      <div id="challenge" hidden><span>CHALLENGE</span> BEAT <b id="challenge-score">0</b></div>
+      <div id="message" role="status"></div>
+      <div id="toast" role="status"></div>
+
+      <section id="shot-controls" class="play-only" aria-label="Shot controls">
+        <label for="curve">
+          <span>LEFT CURVE</span><b>CURVE</b><span>RIGHT CURVE</span>
+          <input id="curve" type="range" min="-1" max="1" step="0.05" value="0" />
+        </label>
+        <button id="shoot" type="button"><strong>HOLD TO SHOOT</strong><small>or use SPACE</small></button>
+        <div id="power" aria-label="Shot power"><span>POWER</span><div><i id="power-fill"></i></div></div>
+        <p><kbd>MOUSE</kbd> aim <kbd>A / D</kbd> curve <kbd>R</kbd> retry</p>
+      </section>
+
+      <div id="edit-tip" hidden class="build-only"><kbd>CLICK</kbd> place · <kbd>DRAG</kbd> move · <kbd>DEL</kbd> remove</div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
