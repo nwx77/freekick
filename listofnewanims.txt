@@ -2,3 +2,4 @@ sprint
 walking backwards
 idle standing
 soccer pass
+walking

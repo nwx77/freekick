@@ -569,7 +569,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
   function updateKicker(dt) {
     // The ball leaves the boot on the exact frame the kick animation's foot meets it.
-    if (taker.update(dt, settings) === 'contact' && state === 'runup') launch();
+    if (taker.update(dt, settings, ball.position) === 'contact' && state === 'runup') launch();
     ui.shoot.querySelector('strong').textContent = taker.inIntro() ? 'SKIP' : 'HOLD TO SHOOT';
   }
 

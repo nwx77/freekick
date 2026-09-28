@@ -8,6 +8,7 @@ const ANIMATIONS = {
   // Kicker's free-kick routine: place the ball, walk back, stand, run in.
   placeBall: 'goalkeeper placing ball.fbx',
   walkBack: 'walking-backwards.fbx',
+  walk: 'walking.fbx', // a few steps after a miss, turning toward the ball
   stance: 'idle-standing.fbx',
   sprint: 'sprint.fbx',
   // Strikes, picked by shot power: soft, normal, full-blooded.

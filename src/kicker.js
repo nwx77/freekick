@@ -25,6 +25,7 @@ const STRIKES = [
 ];
 const strikeFor = power => STRIKES.find(s => power <= s.upTo).clip;
 
+const FOLLOW_DISTANCE = 1.8; // m he walks after a missed shot (at player scale 1)
 const WALK_BACK_RATE = 1.8; // the real walk-back is slow; play it faster
 const PLACE_RATE = 1.4;
 const STRIKE_LEAD = 0.45; // seconds of the kick clip before contact to blend in at (plant step + swing)
@@ -103,6 +104,9 @@ export function createKicker(assets) {
   let phase = 'stance';
   let style = STYLES.classic;
   let outcome = null;
+  let lookAt = null; // where the ball was when the result came in; he turns to it once
+  let ballRef = null; // live ball position, passed in each frame
+  let walkLeft = 0;
   let run = null;
   let jogDirection = new THREE.Vector3(0, 0, -1);
   const ball = new THREE.Vector3();
@@ -152,6 +156,7 @@ export function createKicker(assets) {
     layout(settings);
     outcome = null;
     run = null;
+    lookAt = null;
     if (!intro) return toStance();
     // Start crouched over the ball he's just set down, stand up, then back away to the top of the run-up.
     phase = 'placing';
@@ -223,9 +228,20 @@ export function createKicker(assets) {
       phase = 'celebrating';
       playAnimation(root, assets, 'sprint', { fade: 0.25 });
     } else {
-      phase = 'reacting';
-      playAnimation(root, assets, 'playerDefeat', { loop: false, fade: 0.3 });
+      // Take a few steps after the shot, turning toward where the ball went, then react.
+      lookAt = ballRef ? ballRef.clone() : null;
+      const toBall = lookAt ? Math.hypot(lookAt.x - root.position.x, lookAt.z - root.position.z) : 0;
+      walkLeft = Math.min(FOLLOW_DISTANCE * model.scale.x / 0.01, Math.max(0, toBall - 2));
+      if (walkLeft > 0.2) {
+        phase = 'following';
+        playAnimation(root, assets, 'walk', { fade: 0.3 });
+      } else startDefeat();
     }
+  }
+
+  function startDefeat() {
+    phase = 'reacting';
+    playAnimation(root, assets, 'playerDefeat', { loop: false, fade: 0.3 });
   }
 
   function onOutcome(result) {
@@ -234,7 +250,8 @@ export function createKicker(assets) {
   }
 
   /** Advances the routine. Returns 'contact' on the frame the boot meets the ball. */
-  function update(dt, settings) {
+  function update(dt, settings, ballAt = null) {
+    if (ballAt) ballRef = ballAt;
     mixer.update(dt);
     const scale = model.scale.x / 0.01;
     let event = null;
@@ -276,8 +293,28 @@ export function createKicker(assets) {
       // Sprint off after the goal, at the sprint clip's own pace so his feet match.
       root.rotation.y = THREE.MathUtils.damp(root.rotation.y, Math.atan2(-jogDirection.x, -jogDirection.z), 6, dt);
       root.position.addScaledVector(jogDirection, clipSpeed('sprint') * dt);
+    } else if (phase === 'following') {
+      // Walking toward where the ball went, turning as he goes, then the defeat reaction.
+      turnToward(lookAt.x, lookAt.z, dt);
+      const forward = new THREE.Vector3(-Math.sin(root.rotation.y), 0, -Math.cos(root.rotation.y));
+      const step = Math.min(walkLeft, (clipSpeed('walk') || 1.3 * scale) * dt);
+      root.position.addScaledVector(forward, step);
+      walkLeft -= step;
+      if (walkLeft <= 0.001) startDefeat();
+    } else if (lookAt && (phase === 'reacting' || phase === 'stopped')) {
+      turnToward(lookAt.x, lookAt.z, dt); // finish any remaining turn, then hold
     }
     return event;
+  }
+
+  // Smoothly turn to face a point, the short way round.
+  function turnToward(x, z, dt) {
+    const dx = x - root.position.x;
+    const dz = z - root.position.z;
+    if (dx * dx + dz * dz < 0.25) return; // too close to judge a direction
+    const target = Math.atan2(-dx, -dz);
+    const delta = Math.atan2(Math.sin(target - root.rotation.y), Math.cos(target - root.rotation.y));
+    root.rotation.y += delta * (1 - Math.exp(-5 * dt));
   }
 
   return {
@@ -289,7 +326,7 @@ export function createKicker(assets) {
     update,
     ready: () => phase === 'stance',
     // Still striking, watching, or in the defeat reaction: the reset waits for this.
-    reacting: () => phase === 'kicking' || phase === 'watching' || phase === 'reacting',
+    reacting: () => phase === 'kicking' || phase === 'watching' || phase === 'following' || phase === 'reacting',
     inIntro: () => phase === 'placing' || phase === 'walkback'
   };
 }
