@@ -258,7 +258,6 @@ export function createCrowd(seats, goal) {
     },
     calm() {
       anticipationTarget = 0;
-    },
-    eventTime: () => uniforms.uEventTime.value // TEMP smoke-test probe
+    }
   };
 }

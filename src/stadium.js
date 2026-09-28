@@ -467,7 +467,5 @@ export function createStadium({ anisotropy = 8 } = {}) {
     goal.position.set(settings.goalX, 0, settings.goalLine);
   }
 
-  window.__crowdCount = bowl.userData.crowd.count; // TEMP smoke-test probe
-  window.__crowd = bowl.userData.crowd; // TEMP smoke-test probe
   return { group: root, setLayout, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd };
 }
