@@ -317,7 +317,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       goalkeeper.onGoal();
       showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
-      audio.play('goal', { cooldown: 0, vary: 0 });
+      audio.play('goal', { cooldown: 0, vary: 0, fadeOut: audio.GOAL_FADE_OUT });
       audio.react('goalCrowd');
     } else {
       showMessage(held ? 'CAUGHT' : saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);

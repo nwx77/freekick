@@ -12,6 +12,9 @@ const FILES = {
 const CROWD_VOLUME = 0.45;
 const CROWD_FADE_IN = 3; // seconds for the background crowd to come up at the start
 const REACTION_FADE_IN = 0.5; // seconds for a cheer or groan to swell in
+const REACTION_FADE_OUT = 2; // seconds for it to die away at the end
+const REACTION_MAX = 7; // cap on how long a cheer or groan lasts, including the fade
+const GOAL_FADE_OUT = 1; // the goal sound effect eases out rather than stopping dead
 
 export function createAudio() {
   const context = new AudioContext();
@@ -32,34 +35,41 @@ export function createAudio() {
   }));
 
   // fadeIn: seconds to ramp up from silence, so crowd sounds swell in instead of snapping on.
-  function source(name, volume, { loop = false, rate = 1, fadeIn = 0 } = {}) {
+  // fadeOut: seconds to ease down to silence before the sound ends, instead of cutting off.
+  // maxLength: stop long recordings early (with the fade), e.g. a cheer that runs on too long.
+  function source(name, volume, { loop = false, rate = 1, fadeIn = 0, fadeOut = 0, maxLength = Infinity } = {}) {
     const node = context.createBufferSource();
     node.buffer = buffers[name];
     node.loop = loop;
     node.playbackRate.value = rate;
     const gain = context.createGain();
-    if (fadeIn > 0) {
-      const now = context.currentTime;
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(volume, now + fadeIn);
-    } else {
-      gain.gain.value = volume;
+    const now = context.currentTime;
+    gain.gain.setValueAtTime(fadeIn > 0 ? 0 : volume, now);
+    if (fadeIn > 0) gain.gain.linearRampToValueAtTime(volume, now + fadeIn);
+    let end = Infinity;
+    if (!loop) {
+      end = Math.min(node.buffer.duration / rate, maxLength);
+      const fadeStart = Math.max(fadeIn, end - Math.min(fadeOut, end));
+      gain.gain.setValueAtTime(volume, now + fadeStart);
+      gain.gain.linearRampToValueAtTime(0, now + end);
     }
     node.connect(gain).connect(master);
     node.start();
-    return { node, gain };
+    if (end !== Infinity) node.stop(now + end + 0.02);
+    return { node, gain, end: now + end };
   }
 
   /**
    * One-shot sound. cooldown stops a sound retriggering every physics step on a rolling contact;
    * rate adds a little pitch variety so repeats don't sound identical.
    */
-  function play(name, { volume = 1, cooldown = 0.12, vary = 0.06, fadeIn = 0 } = {}) {
+  // Every one-shot gets at least a tiny fade-out so it never ends with a click.
+  function play(name, { volume = 1, cooldown = 0.12, vary = 0.06, fadeIn = 0, fadeOut = 0.08, maxLength = Infinity } = {}) {
     if (!buffers[name] || context.state !== 'running') return;
     const now = context.currentTime;
     if (now - (lastPlayed[name] ?? -Infinity) < cooldown) return;
     lastPlayed[name] = now;
-    return source(name, volume, { rate: 1 + (Math.random() * 2 - 1) * vary, fadeIn });
+    return source(name, volume, { rate: 1 + (Math.random() * 2 - 1) * vary, fadeIn, fadeOut, maxLength });
   }
 
   // While a reaction plays, the background crowd dips a little so the two don't stack up
@@ -87,10 +97,17 @@ export function createAudio() {
   /** Crowd reaction: swells in over a moment and replaces any reaction still playing. */
   function react(name, volume = 1) {
     fadeOutReactions(0.6);
-    const sound = play(name, { volume, cooldown: 0, vary: 0, fadeIn: REACTION_FADE_IN });
+    const sound = play(name, { volume, cooldown: 0, vary: 0, fadeIn: REACTION_FADE_IN, fadeOut: REACTION_FADE_OUT, maxLength: REACTION_MAX });
     if (sound) {
       reactions.push(sound);
       duckBackground(0.55, REACTION_FADE_IN);
+      // Bring the background crowd back up as the reaction fades away on its own.
+      const now = context.currentTime;
+      const g = background?.gain.gain;
+      if (g) {
+        g.setValueAtTime(CROWD_VOLUME * 0.55, Math.max(now + REACTION_FADE_IN, sound.end - REACTION_FADE_OUT));
+        g.linearRampToValueAtTime(CROWD_VOLUME, sound.end);
+      }
     }
   }
 
@@ -113,5 +130,5 @@ export function createAudio() {
     return muted;
   }
 
-  return { play, react, fadeOutReactions, toggleMute };
+  return { play, react, fadeOutReactions, toggleMute, GOAL_FADE_OUT };
 }
