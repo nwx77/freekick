@@ -27,10 +27,11 @@ export const DEFAULTS = Object.freeze({
   animationSpeed: 1.35,
   keeperScale: 1.27,
   keeperDepth: 3.35,
-  // Difficulty: how long after the kick he reacts, and how far past each save clip's
-  // own travel he can stretch. Lower reaction / higher reach = harder to beat.
+  // Difficulty: his save odds come from how much ground he can cover (skill; 1 = elite pro,
+  // ~4.6 m/s in a dive) in the time he has after reacting.
   keeperReaction: 0.05,
-  keeperReach: 1.1,
+  keeperSkill: 0.85,
+  showKeeperBody: 0, // dev overlay of the capsules saves actually use
   // Ball flight: multipliers on real aerodynamics (1 = physically realistic), and how much
   // of the flight path the aim guide draws (1 = all the way to the goal line).
   magnus: 1,
@@ -69,7 +70,8 @@ const SECTIONS = [
   ]],
   ['KEEPER & CAMERA', [
     ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],
-    ['keeperReaction', 'Keeper reaction (s)', .05, .6, .01], ['keeperReach', 'Keeper reach', .5, 1.6, .05],
+    ['showKeeperBody', 'Show keeper save area', 'toggle'],
+    ['keeperReaction', 'Keeper reaction (s)', .05, .6, .01], ['keeperSkill', 'Keeper skill', .3, 1.3, .05],
     ['cameraX', 'Camera X', -10, 10, .1], ['cameraHeight', 'Camera height', 1, 15, .1],
     ['cameraDistance', 'Camera distance', 2, 25, .1], ['cameraLookY', 'Camera look height', 0, 6, .05]
   ]]

@@ -37,6 +37,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let attempts = 0;
   let goals = 0;
   let predictedX = 0;
+  let predictedY = 1;
+  let held = false; // the keeper has caught it
   let arrival = 0; // seconds from the kick until the ball reaches the goal line
   let messageTimer = 0;
   let pendingShot = null;
@@ -87,7 +89,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const kicker = taker.root;
   const goalkeeper = createKeeper(assets);
   const keeper = goalkeeper.root;
-  scene.add(kicker, keeper);
+  scene.add(kicker, keeper, goalkeeper.overlay);
 
   const goal = () => ({
     left: settings.goalX - settings.goalWidth / 2,
@@ -111,10 +113,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     goalkeeper.reset(settings, { intro });
   }
 
-  function configureCharacter(character, scale) {
+  // Model X / Z line the kicker's animations up with the ball. The keeper must not get them:
+  // they shifted his visible body away from where his saves are aimed.
+  function configureCharacter(character, scale, offsets = true) {
     const model = character.userData.model;
     model.scale.setScalar(0.01 * settings.playerScale * scale);
-    model.position.set(settings.playerX, settings.playerY, settings.playerZ);
+    model.position.set(offsets ? settings.playerX : 0, settings.playerY, offsets ? settings.playerZ : 0);
     model.rotation.y = THREE.MathUtils.degToRad(settings.playerYaw);
   }
 
@@ -148,7 +152,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     ballRadius = BASE_BALL_RADIUS * settings.ballScale;
     ballMesh.scale.setScalar(ballRadius);
     configureCharacter(kicker, 1);
-    configureCharacter(keeper, settings.keeperScale);
+    configureCharacter(keeper, settings.keeperScale, false);
 
     goalPlane.constant = -settings.goalLine;
     aimTarget.set(settings.goalX, Math.min(1.2, settings.goalHeight - ballRadius), settings.goalLine + 0.02);
@@ -171,6 +175,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     charging = false;
     flightTime = 0;
     knuckle = null;
+    held = false;
     pendingShot = null;
     velocity.set(0, 0, 0);
     spin.set(0, 0, 0);
@@ -271,7 +276,14 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     // physics but not the knuckle wobble, which fools him.
     const read = simulate(ball.position, velocity, spin, tuning(), { stopZ: keeper.position.z, radius: ballRadius });
     predictedX = read.x;
+    predictedY = read.y;
     arrival = read.crossed ? read.time : 1.2;
+
+    // Decide the keeper's fate now, like a real keeper's odds: on target? how far, how fast?
+    const atGoal = simulate(ball.position, velocity, spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius, dt: 1 / 60 });
+    const { left, right, height } = goal();
+    const onTarget = atGoal.crossed && atGoal.x > left - 0.2 && atGoal.x < right + 0.2 && atGoal.y < height + 0.2;
+    goalkeeper.planShot(settings, { x: predictedX, y: predictedY, arrival, onTarget, knuckle: Boolean(knuckle), delay: style.keeperDelay });
     state = 'flight';
     flightTime = 0;
     attempts += 1;
@@ -289,7 +301,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
     } else {
-      showMessage(saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
+      showMessage(held ? 'CAUGHT' : saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
       stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
     }
     taker.onOutcome(result);
@@ -393,16 +405,88 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // his animated pose every frame, so he only stops shots his body actually reaches.
   const onSegment = new THREE.Vector3();
   const segment = new THREE.Vector3();
+  // First touch decides what happens:
+  //  - catch: likely when the shot is slow and hits hands or chest while he isn't stretched
+  //  - fingertips: a fast shot at full stretch is only slowed a little, so it can still go in
+  //  - parry: hands push it away from goal; body and legs block and it drops loose
+  // Capsule order matches LIMBS in keeper.js: 0 torso, 1–2 arms, 3–4 legs.
   function collideKeeper() {
-    for (const { a, b, size } of goalkeeper.capsules) {
+    if (held) return;
+    goalkeeper.capsules.forEach(({ a, b, size }, part) => {
       segment.subVectors(b, a);
       const t = THREE.MathUtils.clamp(onSegment.subVectors(ball.position, a).dot(segment) / (segment.lengthSq() || 1), 0, 1);
       onSegment.copy(a).addScaledVector(segment, t);
-      if (collideRound(onSegment, size, 0.45) && !outcome && !saved) {
-        saved = true;
-        showMessage('SAVED', false, 0.6);
-      }
+      const offset = ball.position.clone().sub(onSegment);
+      const minimum = size + ballRadius;
+      if (held || offset.lengthSq() >= minimum * minimum) return;
+      const normal = offset.lengthSq() > 1e-8 ? offset.normalize() : new THREE.Vector3(0, 0, 1);
+      ball.position.copy(onSegment).addScaledVector(normal, minimum);
+      if (velocity.dot(normal) < 0) keeperContact(normal, part);
+    });
+    saveBackstop();
+  }
+
+  // A planned save must happen: if his gloves are close as the ball reaches him, count it,
+  // even if the animation's exact pose is a few centimetres off.
+  const gloves = new THREE.Vector3();
+  function saveBackstop() {
+    if (held || saved || outcome || goalkeeper.plan().kind !== 'save') return;
+    const s = settings.playerScale * settings.keeperScale;
+    if (Math.abs(ball.position.z - keeper.position.z) > 0.9 * s) return;
+    goalkeeper.holdPoint(gloves);
+    const offset = ball.position.clone().sub(gloves);
+    const reachedPlane = previous.z > keeper.position.z && ball.position.z <= keeper.position.z;
+    if (offset.length() < 0.75 * s || (reachedPlane && offset.length() < 1.6 * s)) {
+      const normal = offset.lengthSq() > 1e-8 ? offset.normalize() : new THREE.Vector3(0, 0, 1);
+      if (normal.z < 0.2) normal.z = 0.2; // always a push back out, never into the net
+      keeperContact(normal.normalize(), 1);
     }
+  }
+
+  // First touch decides what happens:
+  //  - catch: likely when the shot is slow and hits hands or chest while he isn't stretched
+  //  - fingertips: a fast shot at full stretch is only slowed, so it can still go in (unless he
+  //    was always going to save it, then it's tipped wide)
+  //  - parry: hands push it away from goal; body and legs block and it drops loose
+  // part matches LIMBS in keeper.js: 0 torso, 1–2 arms, 3–4 legs.
+  function keeperContact(normal, part) {
+    const impact = velocity.dot(normal);
+    if (saved || outcome) { // later touches: just a soft block
+      bounce(normal, 0.25);
+      return;
+    }
+    saved = true;
+    const kmh = velocity.length() * 3.6;
+    const hands = part === 1 || part === 2;
+    const legs = part >= 3;
+    const stretched = goalkeeper.stretch();
+    const planned = goalkeeper.plan().kind === 'save';
+    // 0 at ~115 km/h and above, 1 at ~50 km/h and below; knuckleballs are twice as hard to hold.
+    const control = THREE.MathUtils.clamp((115 - kmh) / 65, 0, 1) * (knuckle ? 0.5 : 1);
+    const catchChance = legs ? 0 : control * (hands ? 1 : 0.8) * (1 - 0.7 * stretched);
+
+    if (Math.random() < catchChance) {
+      held = true;
+      velocity.set(0, 0, 0);
+      spin.set(0, 0, 0);
+      decide('miss');
+      return;
+    }
+    if (hands && stretched > 0.75 && kmh > 85 && !planned) {
+      // Fingertips on a rocket he wasn't getting to: takes some pace off, carries on.
+      velocity.addScaledVector(normal, -impact * 0.5).multiplyScalar(0.7);
+      spin.multiplyScalar(0.5);
+      knuckle = null;
+      showMessage('FINGERTIPS', false, 0.6);
+      return;
+    }
+    bounce(normal, hands ? 0.5 : 0.28);
+    if (hands) {
+      // Parried away from goal and out toward the side he dived, round the post.
+      velocity.z += velocity.length() * 0.3 * control + 1.5;
+      velocity.x += Math.sign(ball.position.x - settings.goalX || 1) * (2 + 3 * stretched);
+    }
+    showMessage('SAVED', false, 0.6);
   }
 
   // Don't make the player wait for a shot that can't go in.
@@ -484,7 +568,17 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   }
 
   function updateKeeper(dt) {
-    const shot = state === 'flight' ? { flightTime, predictedX, arrival, delay: pendingShot.style.keeperDelay } : null;
+    // Re-read the ball every frame while it's still coming at him, so he can adjust mid-dive.
+    // Uses the real physics but not the knuckle wobble; he only sees that as it happens.
+    if (state === 'flight' && !outcome && !held && ball.position.z > keeper.position.z) {
+      const read = simulate(ball.position, velocity, spin, tuning(), { stopZ: keeper.position.z, radius: ballRadius, dt: 1 / 60 });
+      if (read.crossed) {
+        predictedX = read.x;
+        predictedY = read.y;
+        arrival = flightTime + read.time;
+      }
+    }
+    const shot = state === 'flight' ? { flightTime, predictedX, predictedY, arrival, delay: pendingShot.style.keeperDelay } : null;
     goalkeeper.update(dt, settings, shot);
   }
 
@@ -563,7 +657,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     // Pose the keeper first, so this frame's physics collides with where his body is now.
     updateKeeper(dt);
 
-    if (state === 'flight') {
+    if (state === 'flight' && held) {
+      goalkeeper.holdPoint(ball.position); // in his gloves
+      flightTime += dt;
+    } else if (state === 'flight') {
       flightTime += dt;
       const steps = Math.ceil(dt / (1 / 240));
       for (let index = 0; index < steps; index += 1) stepPhysics(dt / steps);

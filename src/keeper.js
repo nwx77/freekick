@@ -24,12 +24,39 @@ const LIMBS = [
   ['mixamorigRightUpLeg', 'mixamorigRightFoot', 0.11, 0]
 ];
 
+const ADJUST_SPEED = 1.3; // m/s he can correct his dive by, mid-flight, as he re-reads the ball
+const LIFT_SPEED = 1.2;
+const MAX_JUMP = 0.55; // m of extra lift for high shots, at player scale 1
+
+// Where his hands get to at full stretch in each save clip (character space, metres at
+// player scale 1, not counting the clip's travel). Measured once by scrubbing the clip, so he
+// can aim his hands, not his hips, at the ball.
+function measureReach(model, mixer, clip, motion) {
+  const hands = ['mixamorigLeftHand', 'mixamorigRightHand'].map(name => model.getObjectByName(name)).filter(Boolean);
+  if (!hands.length) return { x: 0, y: 1.2 };
+  const action = mixer.clipAction(clip);
+  action.reset().play();
+  mixer.setTime(motion.stretchTime);
+  model.updateMatrixWorld(true);
+  const points = hands.map(hand => hand.getWorldPosition(new THREE.Vector3()));
+  action.stop();
+  // Diving: the hand leading the dive. Standing catches: the higher hand.
+  const lead = motion.moves
+    ? points.reduce((a, b) => (b.x * Math.sign(motion.lateral) > a.x * Math.sign(motion.lateral) ? b : a))
+    : points.reduce((a, b) => (b.y > a.y ? b : a));
+  return { x: motion.moves ? lead.x : 0, y: lead.y };
+}
+
 export function createKeeper(assets) {
   const root = createCharacter(assets, 0xffb52f);
   const model = root.userData.model;
   const mixer = root.userData.mixer;
+  const reach = Object.fromEntries([...SAVE_CLIPS].map(name => [name, measureReach(model, mixer, assets.clips[name], assets.rootMotion[name])]));
 
-  let phase = 'set'; // set | shuffle | ready | dive | down
+  let phase = 'set'; // set | shuffle | ready | watch | dive | down
+  // Decided at the kick: 'save' | 'beaten' | 'ignore' (off target). shortfall: how far short
+  // he falls when beaten, rolled once so mid-flight adjustments stay consistent.
+  let plan = { kind: 'save', shortfall: 0, chance: 1 };
   const ready = new THREE.Vector3(); // his set position, narrowing the angle
   let dive = null;
   let outcome = null;
@@ -77,6 +104,8 @@ export function createKeeper(assets) {
   function reset(settings, { intro = false } = {}) {
     dive = null;
     outcome = null;
+    plan = { kind: 'save', shortfall: 0, chance: 1 };
+    root.position.y = 0;
     ready.copy(angleSpot(settings));
     if (intro) {
       root.position.set(settings.goalX, 0, settings.goalLine + Math.min(1, settings.keeperDepth));
@@ -104,32 +133,89 @@ export function createKeeper(assets) {
   // Called at the start of the run-up; he's normally set by then, but finish any shuffle quickly.
   function prepare() {}
 
-  function startDive(settings, predictedX, timeLeft) {
+  /**
+   * Decide at the kick whether he saves it, like a real keeper's chances: how far he has to
+   * cover versus how much time he has. read: where/when the ball passes him, whether it's on
+   * target, knuckleball, and extra hesitation (stutter).
+   */
+  function planShot(settings, read) {
+    if (!read.onTarget) {
+      plan = { kind: 'ignore', shortfall: 0, chance: 0 };
+      return plan;
+    }
+    const s = bodyScale();
+    const time = Math.max(0.05, read.arrival - settings.keeperReaction - read.delay);
+    const sideways = Math.max(0, Math.abs(read.x - root.position.x) - 0.5 * s); // within half a metre: no move needed
+    const high = Math.max(0, read.y - 2 * s); // above a standing reach he has to jump for it
+    const lowNearPost = sideways > 1 * s ? Math.max(0, 0.35 * s - read.y) : 0; // skidding in low is awkward
+    const distance = Math.hypot(sideways, high * 1.5) + lowNearPost;
+    const canCover = 4.6 * s * settings.keeperSkill * time;
+    let demand = distance / Math.max(canCover, 0.01);
+    if (read.knuckle) demand *= 1.3;
+    // ~99% when it's comfortably within reach, 50% right at his limit, near 0 well beyond.
+    const chance = 1 / (1 + Math.exp((demand - 1) * 7));
+    plan = Math.random() < chance
+      ? { kind: 'save', shortfall: 0, chance }
+      : { kind: 'beaten', shortfall: (0.45 + Math.random() * 0.35) * s, chance };
+    return plan;
+  }
+
+  // How far to move his root, and how high to lift him, so the save clip's hands meet the ball.
+  // A planned save goes all the way; a beaten keeper falls a fingertip short.
+  function aimFor(settings, name, kind, fromX, predictedX, predictedY) {
+    const scale = bodyScale();
     const left = settings.goalX - settings.goalWidth / 2;
     const right = settings.goalX + settings.goalWidth / 2;
+    const target = THREE.MathUtils.clamp(predictedX, left + 0.1, right - 0.1);
+    const hand = reach[name];
+    const handWorld = hand.x * scale * facing();
+    const saving = plan.kind === 'save';
+    const maxTravel = (kind === 'center' ? 0.6 * scale : Math.abs(lateralWorld(name))) * (saving ? 2 : 1.2) + (saving ? 0.8 * scale : 0);
+    let travel = THREE.MathUtils.clamp(target - fromX - handWorld, -maxTravel, maxTravel);
+    let lift = THREE.MathUtils.clamp(predictedY - hand.y * scale, 0, MAX_JUMP * scale * (saving ? 1.6 : 1));
+    if (!saving) {
+      travel -= Math.sign(travel || 1) * Math.min(Math.abs(travel), plan.shortfall);
+      lift = Math.max(0, lift - 0.25 * scale);
+    }
+    return { travel, lift };
+  }
+
+  function startDive(settings, shot) {
+    if (plan.kind === 'ignore') {
+      phase = 'watch'; // going wide: let it go
+      return;
+    }
     const scale = bodyScale();
-    const target = THREE.MathUtils.clamp(predictedX, left + 0.3, right - 0.3);
-    const offset = target - root.position.x;
+    const offset = shot.predictedX - root.position.x;
     const distance = Math.abs(offset);
     const direction = Math.sign(offset) || 1;
 
     const kind = distance < 0.55 * scale ? 'center' : distance < 1.5 * scale ? 'short' : 'dive';
     const name = pick(SAVES[kind], direction);
     const motion = assets.rootMotion[name];
-
-    // Stretch the clip's travel to the shot, but only so far: beyond his reach he falls short.
-    const maxTravel = kind === 'center' ? 0.6 * scale : Math.abs(lateralWorld(name)) * settings.keeperReach;
-    const travel = direction * Math.min(distance, maxTravel);
+    const { travel, lift } = aimFor(settings, name, kind, root.position.x, shot.predictedX, shot.predictedY);
 
     // Time it so full stretch happens as the ball arrives. Too fast a shot and he's late.
+    const timeLeft = shot.arrival - shot.flightTime;
     const speed = THREE.MathUtils.clamp(motion.stretchTime / Math.max(timeLeft, 0.05), 0.7, 2.4);
     playAnimation(root, assets, name, { loop: false, speed, fade: 0.06 });
-    dive = { name, kind, motion, travel, startX: root.position.x, startZ: root.position.z };
+    dive = { name, kind, motion, travel, lift, startX: root.position.x, startZ: root.position.z };
     phase = 'dive';
   }
 
+  // Keep reading the ball during the dive and correct, within what a body can do mid-air.
+  function adjustDive(settings, shot, dt) {
+    const time = root.userData.action.time;
+    if (time > dive.motion.stretchTime * 0.85) return; // committed now
+    const want = aimFor(settings, dive.name, dive.kind, dive.startX, shot.predictedX, shot.predictedY);
+    const scale = bodyScale();
+    const step = (from, to, rate) => from + THREE.MathUtils.clamp(to - from, -rate * dt, rate * dt);
+    dive.travel = step(dive.travel, want.travel, ADJUST_SPEED * scale);
+    dive.lift = step(dive.lift, want.lift, LIFT_SPEED * scale);
+  }
+
   function followDive() {
-    const { motion, travel, startX, startZ } = dive;
+    const { motion, travel, lift, startX, startZ } = dive;
     const time = root.userData.action.time;
     const [cx, cz] = sampleRoot(motion, time);
     const progress = motion.moves
@@ -139,7 +225,21 @@ export function createKeeper(assets) {
     // Keep a little of the clip's forward lunge, but don't let him wander off his line.
     const forward = cz * model.scale.x * Math.cos(model.rotation.y + root.rotation.y) * 0.6;
     root.position.z = startZ + THREE.MathUtils.clamp(forward, -0.3, 1);
+    // Spring up to full height at full stretch, then come down.
+    const rise = THREE.MathUtils.smoothstep(time, 0, motion.stretchTime);
+    const fall = 1 - THREE.MathUtils.smoothstep(time, motion.stretchTime, motion.stretchTime + 0.45);
+    root.position.y = lift * Math.min(rise, fall);
   }
+
+  /** 0 = standing, 1 = at full stretch in a full dive. Fingertip saves are weaker. */
+  function stretch() {
+    if (phase !== 'dive' || !dive) return 0;
+    const reached = THREE.MathUtils.clamp(root.userData.action.time / dive.motion.stretchTime, 0, 1);
+    return reached * (dive.kind === 'dive' ? 1 : dive.kind === 'short' ? 0.5 : 0.15);
+  }
+
+  /** Where a caught ball sits: between his gloves. */
+  const holdPoint = out => out.addVectors(capsules[1].b, capsules[2].b).multiplyScalar(0.5);
 
   mixer.addEventListener('finished', ({ action }) => {
     const name = Object.keys(assets.clips).find(key => assets.clips[key] === action.getClip());
@@ -173,16 +273,19 @@ export function createKeeper(assets) {
       }
     }
     // Square up to the ball until he commits to a save.
-    if (phase === 'set' || phase === 'shuffle' || phase === 'ready') faceBall(settings);
+    if (phase === 'set' || phase === 'shuffle' || phase === 'ready' || phase === 'watch') faceBall(settings);
 
     // shot.delay: extra hesitation, e.g. a stutter run-up he couldn't read.
     const reaction = settings.keeperReaction + (shot?.delay ?? 0);
     if (shot && !outcome && (phase === 'set' || phase === 'shuffle' || phase === 'ready') && shot.flightTime >= reaction) {
-      startDive(settings, shot.predictedX, shot.arrival - shot.flightTime);
+      startDive(settings, shot);
     }
 
     mixer.update(dt);
-    if (phase === 'dive') followDive();
+    if (phase === 'dive') {
+      if (shot && !outcome) adjustDive(settings, shot, dt);
+      followDive();
+    }
 
     // Refresh the body capsules from this frame's pose.
     root.updateMatrixWorld(true);
@@ -196,7 +299,35 @@ export function createKeeper(assets) {
       }
       capsule.size = capsule.radius * scale;
     }
+    updateOverlay(settings);
   }
 
-  return { root, capsules, reset, prepare, update, onGoal };
+  // Dev overlay: the capsules saves actually use, drawn over his body.
+  const overlay = new THREE.Group();
+  const overlayMaterial = new THREE.MeshBasicMaterial({ color: 0x33e1ff, wireframe: true, depthTest: false, transparent: true, opacity: 0.7 });
+  const cylinder = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+  const sphere = new THREE.SphereGeometry(1, 10, 6);
+  const overlayParts = capsules.map(() => {
+    const parts = [new THREE.Mesh(cylinder, overlayMaterial), new THREE.Mesh(sphere, overlayMaterial), new THREE.Mesh(sphere, overlayMaterial)];
+    parts.forEach(part => { part.renderOrder = 11; overlay.add(part); });
+    return parts;
+  });
+  const up = new THREE.Vector3(0, 1, 0);
+  function updateOverlay(settings) {
+    overlay.visible = Boolean(settings.showKeeperBody);
+    if (!overlay.visible) return;
+    capsules.forEach(({ a, b, size }, i) => {
+      const [tube, capA, capB] = overlayParts[i];
+      const axis = scratch.subVectors(b, a);
+      tube.position.addVectors(a, b).multiplyScalar(0.5);
+      tube.scale.set(size, axis.length(), size);
+      tube.quaternion.setFromUnitVectors(up, axis.normalize());
+      capA.position.copy(a);
+      capB.position.copy(b);
+      capA.scale.setScalar(size);
+      capB.scale.setScalar(size);
+    });
+  }
+
+  return { root, overlay, capsules, reset, prepare, update, onGoal, stretch, holdPoint, planShot, plan: () => plan };
 }
