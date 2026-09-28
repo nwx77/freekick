@@ -103,7 +103,6 @@ export function createKicker(assets) {
   let phase = 'stance';
   let style = STYLES.classic;
   let outcome = null;
-  let stopTimer = 0;
   let run = null;
   let jogDirection = new THREE.Vector3(0, 0, -1);
   const ball = new THREE.Vector3();
@@ -202,14 +201,32 @@ export function createKicker(assets) {
     if (clip === assets.clips.placeBall && phase === 'placing') {
       startWalkBack(); // fallback, in case the cut point is past the end
     } else if (clip === assets.clips[strikeName] && phase === 'kicking') {
-      phase = 'jogging';
-      playAnimation(root, assets, 'jog', { fade: 0.25 });
+      // Settle and watch the ball; react once the result is in (it may already be).
+      if (outcome) react();
+      else {
+        phase = 'watching';
+        playAnimation(root, assets, 'stance', { fade: 0.3 });
+      }
+    } else if (clip === assets.clips.keeperMiss && phase === 'reacting') {
+      phase = 'stopped';
+      playAnimation(root, assets, 'stance', { fade: 0.4 });
     }
   });
 
+  // Goal: run off to celebrate. Miss or save: hands on head, then stand.
+  function react() {
+    if (outcome === 'goal') {
+      phase = 'jogging';
+      playAnimation(root, assets, 'jog', { fade: 0.3 });
+    } else {
+      phase = 'reacting';
+      playAnimation(root, assets, 'keeperMiss', { loop: false, speed: 1.1, fade: 0.25 });
+    }
+  }
+
   function onOutcome(result) {
     outcome = result;
-    if (result === 'miss') stopTimer = 0.9;
+    if (phase === 'watching') react();
   }
 
   /** Advances the routine. Returns 'contact' on the frame the boot meets the ball. */
@@ -252,13 +269,9 @@ export function createKicker(assets) {
         event = 'contact';
       }
     } else if (phase === 'jogging') {
-      // Follow the shot up the pitch, then pull up if it didn't go in.
+      // Celebration run, off toward the goal.
       root.rotation.y = THREE.MathUtils.damp(root.rotation.y, Math.atan2(-jogDirection.x, -jogDirection.z), 6, dt);
       root.position.addScaledVector(jogDirection, JOG_SPEED * scale * dt);
-      if (outcome === 'miss' && (stopTimer -= dt) <= 0) {
-        phase = 'stopped';
-        playAnimation(root, assets, 'stance', { fade: 0.35 });
-      }
     }
     return event;
   }

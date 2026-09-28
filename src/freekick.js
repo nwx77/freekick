@@ -9,7 +9,8 @@ const BASE_BALL_RADIUS = 0.11;
 const PREVIEW_POWER = 0.6; // power the guide assumes until you start charging
 const CONTACT_SPEED = 1.1; // contact cursor travel per second with WASD / arrows
 const KNUCKLE_WOBBLE = 3.5; // m/s² of erratic swerve on a spinless, fast strike
-const RESET_DELAY = 2.8; // seconds of game time after the result
+const RESET_DELAY = { goal: 2.8, miss: 1.3 }; // seconds of game time after the result
+const CLEAR_MISS = 1.5; // m outside the frame at which a shot is called wide/over straight away
 
 // Net surfaces soak up most of the ball's energy instead of bouncing it back out.
 const NET_BOUNCE = 0.05;
@@ -107,7 +108,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     ball.position.set(settings.kickX, ballRadius, settings.kickZ);
     ball.rotation.set(0, 0, 0);
     taker.reset(settings, { intro });
-    goalkeeper.reset(settings);
+    goalkeeper.reset(settings, { intro });
   }
 
   function configureCharacter(character, scale) {
@@ -266,8 +267,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       ? { right: shot.right, phases: [Math.random() * 6.28, Math.random() * 6.28], rates: [2 + Math.random() * 1.5, 3 + Math.random() * 2] }
       : null;
 
-    // Keeper's read: the real spin physics, but not the knuckle wobble, which fools him.
-    const read = simulate(ball.position, velocity, spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius });
+    // Keeper's read: where the ball will pass him (he stands off his line), using the real spin
+    // physics but not the knuckle wobble, which fools him.
+    const read = simulate(ball.position, velocity, spin, tuning(), { stopZ: keeper.position.z, radius: ballRadius });
     predictedX = read.x;
     arrival = read.crossed ? read.time : 1.2;
     state = 'flight';
@@ -291,7 +293,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
     }
     taker.onOutcome(result);
-    resetTimer = RESET_DELAY;
+    resetTimer = RESET_DELAY[result];
   }
 
   function bounce(normal, restitution, friction = 1) {
@@ -376,8 +378,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     }
     collideBar(new THREE.Vector3(THREE.MathUtils.clamp(x, left, right), height, line), r);
 
-    // Net: back wall, two side walls, and roof, all behind the goal line.
-    const withinDepth = z <= line && z >= back - ballRadius;
+    // Net: back wall, two side walls, and roof. The side walls and roof start behind the posts
+    // and crossbar; overlapping them made the post and the net push the ball opposite ways,
+    // pinning it in place.
+    const withinDepth = z <= line - r - ballRadius && z >= back - ballRadius;
     const withinWidth = x >= left - ballRadius && x <= right + ballRadius;
     collideNet('z', back, withinWidth && y <= height + ballRadius);
     collideNet('x', left, withinDepth && y <= height + ballRadius);
@@ -398,6 +402,25 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
         saved = true;
         showMessage('SAVED', false, 0.6);
       }
+    }
+  }
+
+  // Don't make the player wait for a shot that can't go in.
+  function callEarlyMiss() {
+    // Saved, or off the woodwork, and now heading back out.
+    if ((saved || hitFrame) && velocity.z > 0.5) return decide('miss');
+    // Clearly wide or over: project the rest of the flight to the goal line.
+    if (flightTime < 0.15) return;
+    const ahead = simulate(ball.position, velocity, spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius, dt: 1 / 60 });
+    if (!ahead.crossed) {
+      if (velocity.z > 0.5) decide('miss'); // going the wrong way entirely
+      return;
+    }
+    const { left, right, height } = goal();
+    const gap = Math.hypot(Math.max(left - ahead.x, ahead.x - right, 0), Math.max(ahead.y - height, 0));
+    if (gap > CLEAR_MISS) {
+      nearMiss = false;
+      decide('miss');
     }
   }
 
@@ -548,6 +571,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       ball.rotation.z += velocity.x * dt / Math.max(ballRadius, 0.01);
       const resting = ball.position.y <= ballRadius + 0.001 && velocity.lengthSq() < 0.16;
       if (!outcome && (flightTime > 6 || (flightTime > 1 && resting))) decide('miss');
+      if (!outcome) callEarlyMiss();
     }
 
     updateKicker(dt);

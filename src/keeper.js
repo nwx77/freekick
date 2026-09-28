@@ -30,7 +30,7 @@ export function createKeeper(assets) {
   const mixer = root.userData.mixer;
 
   let phase = 'set'; // set | shuffle | ready | dive | down
-  let readyX = 0;
+  const ready = new THREE.Vector3(); // his set position, narrowing the angle
   let dive = null;
   let outcome = null;
 
@@ -54,23 +54,55 @@ export function createKeeper(assets) {
     return names.find(name => Math.sign(lateralWorld(name)) === direction) ?? names[0];
   }
 
-  function reset(settings) {
-    root.position.set(settings.goalX, 0, settings.goalLine + settings.keeperDepth);
-    root.rotation.set(0, Math.PI, 0);
-    phase = 'set';
-    dive = null;
-    outcome = null;
-    playAnimation(root, assets, 'keeperIdle', { fade: 0.2 });
+  // Narrowing the angle: stand on the line that bisects the angle between the posts as seen
+  // from the ball, keeperDepth out from the goal line toward the ball. By the angle-bisector
+  // theorem that line meets the goal line where it splits the posts in the ratio of the ball's
+  // distances to them, so from a wide spot he shifts toward the near post.
+  function angleSpot(settings) {
+    const left = new THREE.Vector3(settings.goalX - settings.goalWidth / 2, 0, settings.goalLine);
+    const right = new THREE.Vector3(settings.goalX + settings.goalWidth / 2, 0, settings.goalLine);
+    const ballAt = new THREE.Vector3(settings.kickX, 0, settings.kickZ);
+    const toLeft = ballAt.distanceTo(left);
+    const toRight = ballAt.distanceTo(right);
+    const onLine = left.clone().lerp(right, toLeft / (toLeft + toRight));
+    const out = ballAt.clone().sub(onLine).normalize();
+    return onLine.addScaledVector(out, settings.keeperDepth);
   }
 
-  // Run-up: step across toward the side the ball is on, like a keeper covering his near post.
-  function prepare(settings) {
-    readyX = settings.goalX + THREE.MathUtils.clamp((settings.kickX - settings.goalX) * 0.12, -1, 1);
-    const direction = Math.sign(readyX - root.position.x);
-    if (!direction) return;
-    phase = 'shuffle';
-    playAnimation(root, assets, pick(SIDESTEPS, direction), { fade: 0.15 });
+  function faceBall(settings) {
+    root.rotation.set(0, Math.atan2(-(settings.kickX - root.position.x), -(settings.kickZ - root.position.z)), 0);
   }
+
+  /** intro: a new kick spot, so he starts central and shuffles across to narrow the angle. */
+  function reset(settings, { intro = false } = {}) {
+    dive = null;
+    outcome = null;
+    ready.copy(angleSpot(settings));
+    if (intro) {
+      root.position.set(settings.goalX, 0, settings.goalLine + Math.min(1, settings.keeperDepth));
+      faceBall(settings);
+      startShuffle(settings);
+    } else {
+      root.position.copy(ready);
+      faceBall(settings);
+      phase = 'set';
+      playAnimation(root, assets, 'keeperIdle', { fade: 0.2 });
+    }
+  }
+
+  function startShuffle(settings) {
+    const move = ready.clone().sub(root.position).setY(0);
+    if (move.length() < 0.05) {
+      phase = 'set';
+      playAnimation(root, assets, 'keeperIdle', { fade: 0.2 });
+      return;
+    }
+    phase = 'shuffle';
+    playAnimation(root, assets, pick(SIDESTEPS, Math.sign(move.x) || 1), { fade: 0.15 });
+  }
+
+  // Called at the start of the run-up; he's normally set by then, but finish any shuffle quickly.
+  function prepare() {}
 
   function startDive(settings, predictedX, timeLeft) {
     const left = settings.goalX - settings.goalWidth / 2;
@@ -130,16 +162,18 @@ export function createKeeper(assets) {
    */
   function update(dt, settings, shot) {
     if (phase === 'shuffle') {
-      const gap = readyX - root.position.x;
+      const gap = ready.clone().sub(root.position).setY(0);
       const step = SHUFFLE_SPEED * bodyScale() * dt;
-      if (Math.abs(gap) <= step) {
-        root.position.x = readyX;
+      if (gap.length() <= step) {
+        root.position.copy(ready);
         phase = 'ready';
         playAnimation(root, assets, 'keeperIdle', { fade: 0.25 });
       } else {
-        root.position.x += Math.sign(gap) * step;
+        root.position.addScaledVector(gap.normalize(), step);
       }
     }
+    // Square up to the ball until he commits to a save.
+    if (phase === 'set' || phase === 'shuffle' || phase === 'ready') faceBall(settings);
 
     // shot.delay: extra hesitation, e.g. a stutter run-up he couldn't read.
     const reaction = settings.keeperReaction + (shot?.delay ?? 0);
