@@ -1,5 +1,16 @@
 import * as THREE from 'three';
 import { createCrowd } from './crowd.js';
+import { roofUniforms, shadeMaterial } from './roofshade.js';
+
+// Roof shadow on every lit surface except LED screens, which make their own light.
+function shadeTree(object) {
+  object.traverse(child => {
+    if (!child.isMesh) return;
+    for (const material of [].concat(child.material)) {
+      if (material.isMeshStandardMaterial && !material.emissiveMap) shadeMaterial(material);
+    }
+  });
+}
 
 // Everything here is in real metres (FIFA/IFAB sizes). The pitch group is scaled so its
 // markings stay proportional to the calibrated goal width; the goal itself is built from
@@ -484,9 +495,20 @@ export function createStadium({ anisotropy = 8 } = {}) {
     }
     goal.position.set(settings.goalX, 0, settings.goalLine);
     root.updateMatrixWorld(true);
+    shadeTree(goal);
+    roofUniforms.uToBowl.value.copy(bowl.matrixWorld).invert();
+  }
+
+  /** Where the sun is shining from (world direction), for the roof's shadow. */
+  function setSun(direction) {
+    roofUniforms.uSunDir.value.copy(direction).normalize();
   }
 
   // Solid props the ball can hit (world matrices are current after setLayout).
   const solids = boards.userData.boards;
-  return { group: root, setLayout, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd, solids };
+  // Roof inner edge in bowl space: the base loop offset outward by the roof's inner distance.
+  roofUniforms.uRoofEdge.value.set(BOWL.halfX + ROOF.inner, BOWL.halfZ + ROOF.inner, BOWL.radius + ROOF.inner);
+  roofUniforms.uRoofY.value = ROOF.innerY;
+  shadeTree(pitch);
+  return { group: root, setLayout, setSun, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd, solids };
 }

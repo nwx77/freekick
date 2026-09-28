@@ -4,6 +4,9 @@ import { createKeeper } from './keeper.js';
 import { createKicker, STYLES } from './kicker.js';
 import { createStadium } from './stadium.js';
 import { createAudio } from './audio.js';
+import { shadeMaterial } from './roofshade.js';
+
+const SUN_OFFSET = new THREE.Vector3(38, 34, 22); // from the shadow target toward the sun
 import { airAcceleration, decaySpin, OVERHIT, shotName, simulate, strike } from './ballflight.js';
 
 const BASE_BALL_RADIUS = 0.11;
@@ -93,6 +96,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const goalkeeper = createKeeper(assets);
   const keeper = goalkeeper.root;
   scene.add(kicker, keeper, goalkeeper.overlay);
+  // Players and ball darken too when they're in the roof's shadow.
+  for (const object of [kicker, keeper, ball]) {
+    object.traverse(child => {
+      if (child.isMesh) [].concat(child.material).forEach(shadeMaterial);
+    });
+  }
 
   const goal = () => ({
     left: settings.goalX - settings.goalWidth / 2,
@@ -149,8 +158,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     solidInverses = stadium.solids.map(mesh => mesh.matrixWorld.clone().invert());
     // Keep the shadow map centred on the area between the kick spot and the goal.
     sun.target.position.set(settings.goalX, 0, (settings.goalLine + settings.kickZ) / 2);
-    sun.position.set(settings.goalX - 22, 42, settings.goalLine + 45);
+    // Afternoon sun from the right and a bit behind, ~38° up: the right-hand roof throws a
+    // shadow across part of the pitch and its stand sits in shade, like a real match.
+    sun.position.copy(sun.target.position).add(SUN_OFFSET);
     sun.target.updateMatrixWorld();
+    stadium.setSun(SUN_OFFSET);
 
     ballRadius = BASE_BALL_RADIUS * settings.ballScale;
     ballMesh.scale.setScalar(ballRadius);

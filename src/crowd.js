@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ROOF_GLSL, roofUniforms } from './roofshade.js';
 
 // Billboard crowd: one camera-facing card per fan, all in a single instanced draw call.
 // Poses live in a small atlas drawn in code; each fan's colours, height, timing, and
@@ -95,6 +96,8 @@ const vertexShader = /* glsl */ `
   varying vec3 vSkin;
   varying vec3 vHair;
   varying float vShade;
+  varying vec3 vRoofTint;
+  ${ROOF_GLSL}
 
   void main() {
     float phase = aRand.x * 6.2831853;
@@ -153,6 +156,7 @@ const vertexShader = /* glsl */ `
     vSkin = aSkin;
     vHair = aHair;
     vShade = 0.85 + aRand.w * 0.3;
+    vRoofTint = roofShade(center.xyz + vec3(0.0, 0.9, 0.0)); // sampled at head height
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }
 `;
@@ -165,13 +169,14 @@ const fragmentShader = /* glsl */ `
   varying vec3 vSkin;
   varying vec3 vHair;
   varying float vShade;
+  varying vec3 vRoofTint;
 
   void main() {
     vec4 mask = texture2D(uAtlas, vUv);
     if (mask.a < 0.5) discard;
     float total = max(mask.r + mask.g + mask.b, 0.001);
     vec3 color = (vShirt * mask.r + vSkin * mask.g + vHair * mask.b) / total;
-    gl_FragColor = vec4(color * vShade * uBrightness, 1.0);
+    gl_FragColor = vec4(color * vShade * uBrightness * vRoofTint, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -233,7 +238,8 @@ export function createCrowd(seats, goal) {
     uEventTime: { value: 0 },
     uEventType: { value: REACTION.none },
     uAnticipation: { value: 0 },
-    uBrightness: { value: 0.62 }
+    uBrightness: { value: 0.72 }, // a touch brighter in the sun, since shaded fans now darken
+    ...roofUniforms
   };
   const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader }));
   mesh.frustumCulled = false; // the base quad's bounds don't describe the whole crowd
