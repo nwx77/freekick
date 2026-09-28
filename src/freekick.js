@@ -3,6 +3,7 @@ import { createBall } from './assets.js';
 import { createKeeper } from './keeper.js';
 import { createKicker, STYLES } from './kicker.js';
 import { createStadium } from './stadium.js';
+import { createAudio } from './audio.js';
 import { airAcceleration, decaySpin, OVERHIT, shotName, simulate, strike } from './ballflight.js';
 
 const BASE_BALL_RADIUS = 0.11;
@@ -53,6 +54,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const raycaster = new THREE.Raycaster();
   const goalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
+  const audio = createAudio();
   const stadium = createStadium({ anisotropy: renderer.capabilities.getMaxAnisotropy() });
   scene.add(stadium.group);
 
@@ -239,6 +241,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     };
     if (runupStyle === 'random') markStyle(styleName);
     state = 'runup';
+    audio.fadeOutReactions(1.5); // last shot's cheer or groan dies down as he runs in
     stadium.crowd.anticipate(true);
     goalkeeper.prepare(settings);
     taker.startRunup(settings, styleName, direction, pendingShot.power);
@@ -258,6 +261,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     const shot = plan(power, strikeContact, target, style);
     velocity.copy(shot.velocity);
     spin.copy(shot.spin);
+    audio.play('kick', { volume: 0.5 + 0.5 * power });
 
     // Overhitting: past the red line the strike loses control, usually rising and drifting.
     // The power run-up makes that worse.
@@ -301,9 +305,13 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       goalkeeper.onGoal();
       showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
+      audio.play('goal', { cooldown: 0, vary: 0 });
+      audio.react('goalCrowd');
     } else {
       showMessage(held ? 'CAUGHT' : saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
-      stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
+      const close = saved || hitFrame || nearMiss;
+      stadium.crowd.react(close ? 'ooh' : 'groan');
+      audio.react('missCrowd', close ? 1 : 0.6); // a near thing gets the full reaction
     }
     taker.onOutcome(result);
     // Scene length after the result: at least the min time, then wait for any defeat
@@ -369,7 +377,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
   // Post or crossbar.
   function collideBar(axisPoint, radius) {
-    if (collideRound(axisPoint, radius, FRAME_BOUNCE)) hitFrame = true;
+    const speed = velocity.length();
+    if (collideRound(axisPoint, radius, FRAME_BOUNCE)) {
+      hitFrame = true;
+      if (speed > 2) audio.play('crossbar', { volume: Math.min(1, 0.3 + speed / 25), cooldown: 0.25 });
+    }
   }
 
   // Flat net panel. `axis` is the panel's normal axis; the ball is pushed back to
@@ -457,6 +469,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // part matches LIMBS in keeper.js: 0 torso, 1–2 arms, 3–4 legs.
   function keeperContact(normal, part) {
     const impact = velocity.dot(normal);
+    // Same thud as the strike, scaled by how hard it hits him.
+    audio.play('kick', { volume: Math.min(1, 0.25 + -impact / 25), cooldown: 0.2 });
     if (saved || outcome) { // later touches: just a soft block
       bounce(normal, 0.25);
       return;
@@ -803,6 +817,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       if (!event.repeat) startCharge();
     }
     if (event.code === 'KeyR') reset();
+    if (event.code === 'KeyM') showMessage(audio.toggleMute() ? 'SOUND OFF' : 'SOUND ON', false, 0.8);
     if (HOTKEYS[event.code]) choosePreset(HOTKEYS[event.code]);
     if (event.code === 'KeyP') togglePicking();
     if (event.code === 'KeyQ') selectStyle(RUNUP_ORDER[(RUNUP_ORDER.indexOf(runupStyle) + 1) % RUNUP_ORDER.length]);
