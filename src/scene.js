@@ -3,13 +3,20 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const MAX_PIXEL_RATIO = 1.5; // full 2x on high-DPI screens costs ~78% more pixels for little gain
 
+// sky-texture.jpg is a flat, tiling cloud image (not a 360° panorama), so it's projected onto
+// a cloud layer overhead: clouds shrink and bunch up toward the horizon with real perspective,
+// then fade into haze, with no stretching or pinching at the top of the dome.
 function skyDome() {
+  const clouds = new THREE.TextureLoader().load('/sky-texture.jpg');
+  clouds.colorSpace = THREE.SRGBColorSpace;
+  clouds.wrapS = clouds.wrapT = THREE.RepeatWrapping;
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      zenith: { value: new THREE.Color(0x3a6fb8) },
+      clouds: { value: clouds },
+      cloudScale: { value: 0.35 }, // lower = bigger clouds
       horizon: { value: new THREE.Color(0xc3d6e6) },
       ground: { value: new THREE.Color(0x6d7780) }
     },
@@ -20,11 +27,20 @@ function skyDome() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground;
+      uniform sampler2D clouds; uniform float cloudScale;
+      uniform vec3 horizon; uniform vec3 ground;
       varying vec3 vDir;
       void main() {
         float h = vDir.y;
-        vec3 color = h > 0.0 ? mix(horizon, zenith, pow(h, 0.55)) : mix(horizon, ground, min(1.0, -h * 4.0));
+        vec3 color;
+        if (h > 0.0) {
+          // Where this view ray meets a flat cloud layer above the stadium.
+          vec2 uv = vDir.xz / (h + 0.08) * cloudScale;
+          vec3 sky = texture2D(clouds, uv).rgb;
+          color = mix(horizon, sky, smoothstep(0.0, 0.22, h)); // hazy near the horizon
+        } else {
+          color = mix(horizon, ground, min(1.0, -h * 4.0));
+        }
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }`

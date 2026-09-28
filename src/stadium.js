@@ -29,39 +29,55 @@ function canvasTexture(width, height, draw, { repeat = false, srgb = true } = {}
 
 // ---------- Pitch ----------
 
-function grassTextures(anisotropy) {
+const GRASS_TILE = 3; // metres covered by one repeat of the grass photo
+
+// Real grass photo, tiled across the pitch, with mowing stripes and wear laid over it as a
+// brightness mask. A second, rotated, larger-scale sample of the same photo is blended in to
+// break up visible tiling.
+function grassMaterial(anisotropy) {
   const zMin = LENGTH / 2 - BOWL.halfZ;
   const span = BOWL.halfZ * 2;
+  const width = BOWL.halfX * 2;
+
+  const photo = new THREE.TextureLoader().load('/grass-texture.jpg');
+  photo.colorSpace = THREE.SRGBColorSpace;
+  photo.wrapS = photo.wrapT = THREE.RepeatWrapping;
+  photo.repeat.set(width / GRASS_TILE, span / GRASS_TILE);
+  photo.anisotropy = anisotropy;
+
+  // Brightness mask (not colour): light and dark mowing bands, plus soft wear patches.
   const stripes = canvasTexture(256, 2048, (ctx, w, h) => {
     // Canvas row 0 is the goal end (z = zMin) once the plane is laid flat.
     for (let row = 0; row < h; row++) {
       const z = zMin + (row / h) * span;
       const band = Math.floor(z / (LENGTH / 20));
-      ctx.fillStyle = band % 2 ? '#357a2c' : '#428a36';
+      ctx.fillStyle = band % 2 ? 'rgb(206,206,206)' : 'rgb(240,240,240)';
       ctx.fillRect(0, row, w, 1);
     }
-    // Soft wear and colour variation so it isn't a flat carpet.
     for (let i = 0; i < 1400; i++) {
-      ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '20,50,15' : '120,160,70'},${Math.random() * 0.05})`;
+      ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '120,120,120' : '255,255,255'},${Math.random() * 0.06})`;
       ctx.beginPath();
       ctx.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 26, 0, Math.PI * 2);
       ctx.fill();
     }
-  });
+  }, { srgb: false });
   stripes.anisotropy = anisotropy;
 
-  const blades = canvasTexture(256, 256, (ctx, w, h) => {
-    const image = ctx.createImageData(w, h);
-    for (let i = 0; i < image.data.length; i += 4) {
-      const v = 90 + Math.random() * 120;
-      image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
-      image.data[i + 3] = 255;
-    }
-    ctx.putImageData(image, 0, 0);
-  }, { repeat: true, srgb: false });
-  blades.repeat.set(BOWL.halfX * 2 / 1.2, span / 1.2);
-  blades.anisotropy = anisotropy;
-  return { stripes, blades };
+  const material = new THREE.MeshStandardMaterial({ map: photo, bumpMap: photo, bumpScale: 0.35, roughness: 0.95 });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uStripes = { value: stripes };
+    shader.uniforms.uRepeat = { value: photo.repeat };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uStripes;\nuniform vec2 uRepeat;')
+      .replace('#include <map_fragment>', `
+        vec4 grassNear = texture2D(map, vMapUv);
+        vec2 farUv = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.31 + 0.17;
+        vec4 grassFar = texture2D(map, farUv);
+        diffuseColor *= mix(grassNear, grassFar, 0.4);
+        // vMapUv / uRepeat recovers the plane's 0–1 UVs for the pitch-wide mask.
+        diffuseColor.rgb *= texture2D(uStripes, vMapUv / uRepeat).rgb * 1.05;`);
+  };
+  return material;
 }
 
 function arc(cx, cz, r, from, to, segments = 48) {
@@ -423,10 +439,9 @@ export function createStadium({ anisotropy = 8 } = {}) {
   const pitch = new THREE.Group();
   root.add(pitch);
 
-  const { stripes, blades } = grassTextures(anisotropy);
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(BOWL.halfX * 2, BOWL.halfZ * 2),
-    new THREE.MeshStandardMaterial({ map: stripes, bumpMap: blades, bumpScale: 0.6, roughness: 0.92 })
+    grassMaterial(anisotropy)
   );
   grass.rotation.x = -Math.PI / 2;
   grass.position.z = LENGTH / 2;
