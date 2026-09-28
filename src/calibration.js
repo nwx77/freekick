@@ -1,19 +1,14 @@
 const STORAGE_KEY = 'freekick-lab-clean-calibration';
 
 export const DEFAULTS = Object.freeze({
-  stadiumScale: 5.17,
-  stadiumX: 0.24,
-  stadiumY: 0,
-  stadiumZ: 0,
-  stadiumYaw: 90,
   goalLine: -38.15,
-  // Matched on screen to the stadium's goal frame at map scale 5.17.
+  // The built stadium and goal are generated from these; the pitch scales with goalWidth.
   goalX: 0.02,
   goalWidth: 8.56,
   goalHeight: 2.82,
   netDepth: 3.45,
   postRadius: 0.19,
-  showGoalBox: 1,
+  showGoalBox: 0, // the visible goal now comes from the same numbers, so the overlay is optional
   kickX: -4.2,
   kickZ: -15.35,
   ballScale: 1.65,
@@ -35,11 +30,6 @@ export const DEFAULTS = Object.freeze({
 });
 
 const SECTIONS = [
-  ['STADIUM ALIGNMENT', [
-    ['stadiumScale', 'Map scale', 2, 6, .01], ['stadiumX', 'Map X', -10, 10, .05],
-    ['stadiumY', 'Map Y', -5, 5, .02], ['stadiumZ', 'Map Z', -15, 15, .05],
-    ['stadiumYaw', 'Map rotation', 0, 360, 1]
-  ]],
   ['GOAL AREA', [
     ['showGoalBox', 'Show goal box', 'toggle'],
     ['goalLine', 'Goal line Z', -50, -10, .05], ['goalX', 'Goal center X', -5, 5, .02],

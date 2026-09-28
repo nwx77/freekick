@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
 const ANIMATIONS = {
@@ -30,13 +29,10 @@ function withoutHorizontalRootMotion(source) {
 export async function loadAssets(onProgress = () => {}) {
   const manager = new THREE.LoadingManager();
   manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
-  const gltf = new GLTFLoader(manager);
   const fbx = new FBXLoader(manager);
   const animationFiles = Object.values(ANIMATIONS);
 
-  const [stadium, ball, character, ...animationSources] = await Promise.all([
-    gltf.loadAsync('/models/stadium/source/wc1.glb'),
-    gltf.loadAsync('/models/ball.glb'),
+  const [character, ...animationSources] = await Promise.all([
     fbx.loadAsync('/animations/X%20Bot.fbx'),
     ...animationFiles.map(file => fbx.loadAsync(`/animations/${encodeURIComponent(file)}`))
   ]);
@@ -49,36 +45,64 @@ export async function loadAssets(onProgress = () => {}) {
     child.receiveShadow = true;
   });
 
-  stadium.scene.traverse(child => {
-    if (!child.isMesh) return;
-    child.castShadow = true;
-    child.receiveShadow = true;
-  });
-
-  // The source uses a retired glTF material extension. Preserve usable maps when
-  // available, but guarantee a visible standard material instead of a black ball.
-  ball.scene.traverse(child => {
-    if (!child.isMesh) return;
-    const source = Array.isArray(child.material) ? child.material[0] : child.material;
-    child.material = new THREE.MeshStandardMaterial({
-      color: 0xf5f4ed,
-      map: source?.map ?? null,
-      normalMap: source?.normalMap ?? null,
-      roughness: 0.62,
-      metalness: 0
-    });
-    child.castShadow = true;
-  });
-
   return {
-    stadium: stadium.scene,
-    ball: ball.scene,
     character,
     clips: Object.fromEntries(Object.keys(ANIMATIONS).map((name, index) => [
       name,
       withoutHorizontalRootMotion(animationSources[index].animations[0])
     ]))
   };
+}
+
+// Classic 32-panel ball (truncated icosahedron) with radius 1; scale it to the ball radius.
+// Panels are computed per pixel in the shader, so seams stay sharp at any distance.
+export function createBall() {
+  const phi = (1 + Math.sqrt(5)) / 2;
+  const signs = [1, -1];
+  const pentagons = [];
+  for (const a of signs) for (const b of signs) {
+    pentagons.push(new THREE.Vector3(0, a, b * phi), new THREE.Vector3(a, b * phi, 0), new THREE.Vector3(b * phi, 0, a));
+  }
+  const hexagons = [];
+  for (const a of signs) for (const b of signs) {
+    for (const c of signs) hexagons.push(new THREE.Vector3(a, b, c));
+    hexagons.push(new THREE.Vector3(0, a / phi, b * phi), new THREE.Vector3(a / phi, b * phi, 0), new THREE.Vector3(b * phi, 0, a / phi));
+  }
+  [...pentagons, ...hexagons].forEach(v => v.normalize());
+
+  const material = new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uPent = { value: pentagons };
+    shader.uniforms.uHex = { value: hexagons };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBallDir;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBallDir = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBallDir;\nuniform vec3 uPent[12];\nuniform vec3 uHex[20];')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // Central projection onto the polyhedron: the face whose plane the ray hits first
+        // wins, i.e. the largest dot(n, faceNormal) / faceDistance.
+        vec3 n = normalize(vBallDir);
+        float best = -1.0, second = -1.0;
+        bool pent = false;
+        for (int i = 0; i < 12; i++) {
+          float s = dot(n, uPent[i]) / 2.3274;
+          if (s > best) { second = best; best = s; pent = true; } else if (s > second) { second = s; }
+        }
+        for (int i = 0; i < 20; i++) {
+          float s = dot(n, uHex[i]) / 2.2673;
+          if (s > best) { second = best; best = s; pent = false; } else if (s > second) { second = s; }
+        }
+        float edge = (best - second) / best;
+        float aa = fwidth(edge);
+        float seam = 1.0 - smoothstep(0.012 - aa, 0.012 + aa, edge);
+        vec3 panel = pent ? vec3(0.025) : vec3(0.92);
+        diffuseColor.rgb = mix(panel, vec3(0.28), seam);`);
+  };
+
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), material);
+  mesh.castShadow = true;
+  return mesh;
 }
 
 export function createCharacter(assets, color) {

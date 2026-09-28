@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { createCharacter, playAnimation } from './assets.js';
+import { createBall, createCharacter, playAnimation } from './assets.js';
+import { createStadium } from './stadium.js';
 
 const BASE_BALL_RADIUS = 0.11;
-const BALL_MODEL_SCALE = 0.22 / 111.84498596191406;
 const GRAVITY = 9.81;
 const JOG_SPEED = 2.6; // "jog forward" travels ~2.15 m per 0.83 s loop at player scale 1.
 const RESET_DELAY = 2.8; // seconds of game time after the result
@@ -12,7 +12,7 @@ const NET_BOUNCE = 0.05;
 const NET_FRICTION = 0.45;
 const FRAME_BOUNCE = 0.7;
 
-export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, ui, initialSettings }) {
+export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, ui, initialSettings }) {
   let settings = { ...initialSettings };
   let ballRadius = BASE_BALL_RADIUS;
   let state = 'idle'; // idle → runup → flight (ball keeps simulating until reset)
@@ -40,20 +40,13 @@ export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, 
   const raycaster = new THREE.Raycaster();
   const goalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
-  const stadium = assets.stadium;
-  scene.add(stadium);
+  const stadium = createStadium({ anisotropy: renderer.capabilities.getMaxAnisotropy() });
+  scene.add(stadium.group);
 
   const ball = new THREE.Group();
-  ball.add(assets.ball);
+  const ballMesh = createBall();
+  ball.add(ballMesh);
   scene.add(ball);
-
-  const ballShadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.16, 24),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
-  );
-  ballShadow.rotation.x = -Math.PI / 2;
-  ballShadow.position.y = 0.008;
-  scene.add(ballShadow);
 
   const aim = new THREE.Mesh(
     new THREE.TorusGeometry(0.2, 0.025, 8, 28),
@@ -115,7 +108,6 @@ export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, 
     const direction = kickDirection();
     ball.position.set(settings.kickX, ballRadius, settings.kickZ);
     ball.rotation.set(0, 0, 0);
-    ballShadow.position.set(settings.kickX, 0.008, settings.kickZ);
 
     // Right-footed approach from behind-left, so the camera behind the ball can see it.
     const angle = THREE.MathUtils.degToRad(settings.runupAngle);
@@ -155,14 +147,14 @@ export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, 
   }
 
   function applyWorldSettings() {
-    stadium.scale.setScalar(settings.stadiumScale);
-    stadium.rotation.set(0, THREE.MathUtils.degToRad(settings.stadiumYaw), 0);
-    stadium.position.set(settings.stadiumX, settings.stadiumY, settings.stadiumZ);
-    stadium.updateMatrixWorld(true);
+    stadium.setLayout(settings);
+    // Keep the shadow map centred on the area between the kick spot and the goal.
+    sun.target.position.set(settings.goalX, 0, (settings.goalLine + settings.kickZ) / 2);
+    sun.position.set(settings.goalX - 22, 42, settings.goalLine + 45);
+    sun.target.updateMatrixWorld();
 
     ballRadius = BASE_BALL_RADIUS * settings.ballScale;
-    assets.ball.scale.setScalar(BALL_MODEL_SCALE * settings.ballScale);
-    ballShadow.scale.setScalar(settings.ballScale);
+    ballMesh.scale.setScalar(ballRadius);
     configureCharacter(kicker, 1);
     configureCharacter(keeper, settings.keeperScale);
 
@@ -170,7 +162,6 @@ export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, 
     aimTarget.set(settings.goalX, Math.min(1.2, settings.goalHeight - ballRadius), settings.goalLine + 0.02);
     aim.position.copy(aimTarget);
     rebuildGoalBox();
-    fallbackGround.position.y = settings.stadiumY - 0.04;
     placeActors();
     updateCamera();
   }
@@ -444,9 +435,6 @@ export function createFreeKick({ scene, camera, canvas, fallbackGround, assets, 
     updateKicker(dt);
     updateKeeper(dt);
     if (resetTimer > 0 && (resetTimer -= dt) <= 0) reset();
-    ballShadow.position.x = ball.position.x;
-    ballShadow.position.z = ball.position.z;
-    ballShadow.material.opacity = THREE.MathUtils.clamp(0.32 - (ball.position.y - ballRadius) * 0.05, 0.06, 0.32);
     updateCamera();
     if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
   }
