@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { createBall, createCharacter, playAnimation } from './assets.js';
 import { createKeeper } from './keeper.js';
 import { createStadium } from './stadium.js';
+import { airAcceleration, decaySpin, OVERHIT, shotName, simulate, strike } from './ballflight.js';
 
 const BASE_BALL_RADIUS = 0.11;
-const GRAVITY = 9.81;
+const PREVIEW_POWER = 0.6; // power the guide assumes until you start charging
+const CONTACT_SPEED = 1.1; // contact cursor travel per second with WASD / arrows
+const KNUCKLE_WOBBLE = 3.5; // m/s² of erratic swerve on a spinless, fast strike
 const JOG_SPEED = 2.6; // "jog forward" travels ~2.15 m per 0.83 s loop at player scale 1.
 const RESET_DELAY = 2.8; // seconds of game time after the result
 
@@ -27,7 +30,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let charging = false;
   let runupTime = 0;
   let flightTime = 0;
-  let curveForce = 0;
+  let knuckle = null; // { right, phases } while a knuckleball is in the air
+  const contact = { x: 0, y: 0 }; // strike point on the ball, kept between shots like EA FC
+  const heldKeys = new Set();
   let resetTimer = 0;
   let attempts = 0;
   let goals = 0;
@@ -37,8 +42,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let pendingShot = null;
 
   const velocity = new THREE.Vector3();
+  const spin = new THREE.Vector3(); // angular velocity, rad/s
+  const acceleration = new THREE.Vector3();
   const previous = new THREE.Vector3();
-  const shotSide = new THREE.Vector3(1, 0, 0);
   const aimTarget = new THREE.Vector3();
   const mouse = new THREE.Vector2();
   const raycaster = new THREE.Raycaster();
@@ -58,6 +64,16 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   );
   aim.renderOrder = 10;
   scene.add(aim);
+
+  // Always-on aim guide: the predicted flight for the current aim, contact, and power.
+  const GUIDE_POINTS = 400;
+  const guide = new THREE.Line(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(GUIDE_POINTS * 3), 3)),
+    new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.35, gapSize: 0.22, transparent: true, opacity: 0.85, depthTest: false })
+  );
+  guide.renderOrder = 9;
+  guide.frustumCulled = false;
+  scene.add(guide);
 
   // Dev overlay showing exactly where the physics goal, frame, and net are.
   const goalBox = new THREE.LineSegments(
@@ -177,10 +193,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     charging = false;
     runupTime = 0;
     flightTime = 0;
-    curveForce = 0;
+    knuckle = null;
     pendingShot = null;
     velocity.set(0, 0, 0);
+    spin.set(0, 0, 0);
     ui.power.style.width = '0%';
+    ui.power.classList.remove('over');
     ui.shoot.classList.remove('charging');
     playAnimation(kicker, assets, 'idle');
     placeActors();
@@ -201,7 +219,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     direction.normalize();
     pendingShot = {
       power: Math.max(0.12, charge),
-      curve: Number(ui.curve.value),
+      contact: { ...contact },
       direction,
       target: aimTarget.clone(),
       start: kicker.position.clone(),
@@ -215,24 +233,37 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     playAnimation(kicker, assets, 'kick', { loop: false, speed: settings.animationSpeed, fade: 0.07 });
   }
 
-  function launch() {
-    const { power, curve, direction, target } = pendingShot;
-    const distance = Math.hypot(target.x - ball.position.x, target.z - ball.position.z);
-    const horizontalSpeed = 18 + power * 12;
-    const duration = Math.max(0.4, distance / horizontalSpeed);
-    const verticalSpeed = THREE.MathUtils.clamp(
-      (target.y - ballRadius + 0.5 * GRAVITY * duration * duration) / duration,
-      1.5,
-      14
-    );
-    velocity.set(direction.x * horizontalSpeed, verticalSpeed, direction.z * horizontalSpeed);
-    shotSide.set(-direction.z, 0, direction.x);
-    curveForce = curve * (4 + power * 6);
+  const tuning = () => ({ magnus: settings.magnus, drag: settings.drag });
 
-    // Where the ball crosses the goal line, including the swerve from curve.
-    const toLine = (settings.goalLine - ball.position.z) / velocity.z;
-    predictedX = ball.position.x + velocity.x * toLine + 0.5 * curveForce * shotSide.x * toLine * toLine;
-    arrival = toLine;
+  function plan(power, strikeContact, target) {
+    return strike({
+      origin: ball.position, aim: target, contact: strikeContact, power,
+      tuning: tuning(), stopZ: settings.goalLine, radius: ballRadius
+    });
+  }
+
+  function launch() {
+    const { power, contact: strikeContact, target } = pendingShot;
+    const shot = plan(power, strikeContact, target);
+    velocity.copy(shot.velocity);
+    spin.copy(shot.spin);
+
+    // Overhitting: past the red line the strike loses control, usually rising and drifting.
+    if (shot.overhit > 0) {
+      const speed = velocity.length();
+      velocity.y += speed * shot.overhit * (0.03 + Math.random() * 0.06);
+      velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * shot.overhit * 0.07);
+    }
+
+    // A fast, near-spinless strike wobbles unpredictably (the knuckleball).
+    knuckle = shot.knuckle
+      ? { right: shot.right, phases: [Math.random() * 6.28, Math.random() * 6.28], rates: [2 + Math.random() * 1.5, 3 + Math.random() * 2] }
+      : null;
+
+    // Keeper's read: the real spin physics, but not the knuckle wobble, which fools him.
+    const read = simulate(ball.position, velocity, spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius });
+    predictedX = read.x;
+    arrival = read.crossed ? read.time : 1.2;
     state = 'flight';
     flightTime = 0;
     attempts += 1;
@@ -265,7 +296,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       const normalPart = normal.clone().multiplyScalar(velocity.dot(normal));
       velocity.sub(normalPart).multiplyScalar(friction).add(normalPart);
     }
-    curveForce *= 0.3;
+    spin.multiplyScalar(0.5);
+    knuckle = null;
     return true;
   }
 
@@ -351,19 +383,35 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
   function stepPhysics(dt) {
     previous.copy(ball.position);
-    velocity.y -= GRAVITY * dt;
-    velocity.addScaledVector(shotSide, curveForce * dt);
-    curveForce *= Math.exp(-dt * 0.55);
+    const grounded = ball.position.y <= ballRadius + 0.002 && Math.abs(velocity.y) < 0.5;
+
+    if (grounded) {
+      // Rolling: gravity is held by the ground, the grass slows it, and spin bleeds off fast.
+      velocity.y = 0;
+      const rolling = Math.exp(-dt * (ball.position.z < settings.goalLine ? 5 : 1.6));
+      velocity.x *= rolling;
+      velocity.z *= rolling;
+      spin.multiplyScalar(Math.exp(-dt * 4));
+    } else {
+      airAcceleration(velocity, spin, tuning(), acceleration);
+      if (knuckle) {
+        const pace = THREE.MathUtils.smoothstep(velocity.length(), 14, 22);
+        const t = flightTime;
+        acceleration.addScaledVector(knuckle.right, KNUCKLE_WOBBLE * pace * Math.sin(knuckle.rates[0] * 6.28 * t + knuckle.phases[0]));
+        acceleration.y += KNUCKLE_WOBBLE * 0.6 * pace * Math.sin(knuckle.rates[1] * 6.28 * t + knuckle.phases[1]);
+      }
+      velocity.addScaledVector(acceleration, dt);
+      decaySpin(spin, dt);
+    }
     ball.position.addScaledVector(velocity, dt);
 
     if (ball.position.y < ballRadius) {
       ball.position.y = ballRadius;
+      // Bounce: grass takes most of the vertical energy.
       velocity.y = velocity.y < -1 ? -velocity.y * 0.35 : 0;
-      // Rolling resistance on grass; much heavier inside the goal, where the net sags onto the ball.
-      const drag = Math.exp(-dt * (ball.position.z < settings.goalLine ? 5 : 1.6));
-      velocity.x *= drag;
-      velocity.z *= drag;
-      curveForce *= Math.exp(-dt * 4);
+      velocity.x *= 0.85;
+      velocity.z *= 0.85;
+      spin.multiplyScalar(0.6);
     }
 
     collideKeeper();
@@ -422,11 +470,49 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     aim.position.copy(aimTarget);
   }
 
+  // Contact cursor, moved with WASD / arrows (or by dragging the ball widget).
+  function setContact(x, y) {
+    const length = Math.hypot(x, y);
+    const limit = 0.95;
+    contact.x = length > limit ? (x / length) * limit : x;
+    contact.y = length > limit ? (y / length) * limit : y;
+    ui.contactDot.style.transform = `translate(${contact.x * 26}px, ${-contact.y * 26}px)`;
+    const name = shotName(contact, charging ? charge : PREVIEW_POWER);
+    ui.shotType.textContent = name;
+    ui.contact.setAttribute('aria-valuetext', `${name}, ${Math.round(contact.x * 100)} right, ${Math.round(contact.y * 100)} up`);
+  }
+
+  function updateContact(dt) {
+    const dx = (heldKeys.has('KeyD') || heldKeys.has('ArrowRight') ? 1 : 0) - (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft') ? 1 : 0);
+    const dy = (heldKeys.has('KeyW') || heldKeys.has('ArrowUp') ? 1 : 0) - (heldKeys.has('KeyS') || heldKeys.has('ArrowDown') ? 1 : 0);
+    if (dx || dy) setContact(contact.x + dx * CONTACT_SPEED * dt, contact.y + dy * CONTACT_SPEED * dt);
+  }
+
+  function updateGuide() {
+    guide.visible = state === 'idle' && settings.guideLength > 0;
+    if (!guide.visible) return;
+    const power = charging ? Math.min(charge, OVERHIT) : PREVIEW_POWER;
+    const shot = plan(Math.max(0.12, power), contact, aimTarget);
+    const points = [];
+    const result = simulate(ball.position, shot.velocity, shot.spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius, points });
+    const count = Math.max(2, Math.min(GUIDE_POINTS, Math.round(points.length * settings.guideLength)));
+    const positions = guide.geometry.attributes.position;
+    for (let i = 0; i < count; i++) positions.setXYZ(i, points[i].x, points[i].y, points[i].z);
+    positions.needsUpdate = true;
+    guide.geometry.setDrawRange(0, count);
+    guide.geometry.computeBoundingSphere();
+    guide.computeLineDistances();
+    guide.material.opacity = result.crossed ? 0.85 : 0.45; // fainter when it won't reach the goal
+  }
+
   function update(dt) {
     if (charging) {
       charge = Math.min(1, charge + dt * 0.72);
       ui.power.style.width = `${charge * 100}%`;
+      ui.power.classList.toggle('over', charge > OVERHIT);
     }
+    if (state === 'idle') updateContact(dt);
+    updateGuide();
 
     // Pose the keeper first, so this frame's physics collides with where his body is now.
     updateKeeper(dt);
@@ -468,15 +554,39 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       if (!event.repeat) startCharge();
     }
     if (event.code === 'KeyR') reset();
-    if (event.code === 'KeyA') ui.curve.value = String(Math.max(-1, Number(ui.curve.value) - 0.1));
-    if (event.code === 'KeyD') ui.curve.value = String(Math.min(1, Number(ui.curve.value) + 0.1));
+    if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(event.code)) {
+      event.preventDefault(); // arrows would otherwise scroll the page
+      heldKeys.add(event.code);
+    }
   });
-  addEventListener('keyup', event => { if (event.code === 'Space') releaseCharge(); });
+  addEventListener('keyup', event => {
+    heldKeys.delete(event.code);
+    if (event.code === 'Space') releaseCharge();
+  });
+  addEventListener('blur', () => heldKeys.clear());
+
+  // Drag on the ball widget to place the contact point directly.
+  const contactFromPointer = event => {
+    const rect = ui.contact.getBoundingClientRect();
+    setContact(
+      (event.clientX - rect.left - rect.width / 2) / (rect.width / 2),
+      -(event.clientY - rect.top - rect.height / 2) / (rect.height / 2)
+    );
+  };
+  ui.contact.addEventListener('pointerdown', event => {
+    event.stopPropagation();
+    ui.contact.setPointerCapture(event.pointerId);
+    contactFromPointer(event);
+  });
+  ui.contact.addEventListener('pointermove', event => {
+    if (ui.contact.hasPointerCapture(event.pointerId)) contactFromPointer(event);
+  });
   ui.shoot.addEventListener('pointerdown', event => { event.stopPropagation(); startCharge(); });
   ui.shoot.addEventListener('pointerup', event => { event.stopPropagation(); releaseCharge(); });
   ui.reset.addEventListener('click', reset);
 
   applyWorldSettings();
   reset();
+  setContact(0, 0);
   return { update, applySettings, reset };
 }

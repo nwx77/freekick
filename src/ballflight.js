@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+
+// Real-ball aerodynamics (size 5 ball, sea-level air). Uses the real ball's size and mass
+// regardless of how big the ball is drawn, so the flight stays physically plausible.
+const GRAVITY = 9.81;
+const AIR_DENSITY = 1.2;
+const REAL_RADIUS = 0.11;
+const MASS = 0.43;
+const AREA = Math.PI * REAL_RADIUS ** 2;
+const DRAG_K = 0.5 * AIR_DENSITY * AREA / MASS; // × Cd × v²
+const MAGNUS_K = 0.5 * AIR_DENSITY * AREA * REAL_RADIUS / MASS; // × (ω × v)
+const SPIN_DECAY = 0.2; // per second in the air
+
+// Strike model
+const MIN_SPEED = 12; // m/s at zero power
+const MAX_SPEED = 34; // m/s at full power (~122 km/h)
+const MAX_SPIN = 75;  // rad/s (~12 revolutions per second) at full offset and power
+export const OVERHIT = 0.85; // power above this adds error
+
+// Drag coefficient falls sharply above ~20 m/s (the "drag crisis"), so a fast shot keeps
+// its pace and then bites late as it slows: the dip and late swerve of real free kicks.
+function dragCoefficient(speed) {
+  return THREE.MathUtils.lerp(0.42, 0.22, THREE.MathUtils.smoothstep(speed, 14, 24));
+}
+
+const scratch = new THREE.Vector3();
+
+/** Air acceleration from gravity, drag, and the Magnus effect. Writes into `out`. */
+export function airAcceleration(velocity, spin, tuning, out) {
+  const speed = velocity.length();
+  out.set(0, -GRAVITY, 0);
+  out.addScaledVector(velocity, -DRAG_K * dragCoefficient(speed) * speed * tuning.drag);
+  out.addScaledVector(scratch.crossVectors(spin, velocity), MAGNUS_K * tuning.magnus);
+  return out;
+}
+
+export function decaySpin(spin, dt) {
+  spin.multiplyScalar(Math.exp(-SPIN_DECAY * dt));
+}
+
+const accel = new THREE.Vector3();
+
+/**
+ * Flies a ball through the air (no collisions) until it crosses z = stopZ, lands, or runs
+ * out of time. Optionally records points for drawing. Returns where and when it crossed.
+ */
+export function simulate(origin, velocity, spin, tuning, { stopZ, maxTime = 4, dt = 1 / 120, points = null, radius = REAL_RADIUS }) {
+  const p = origin.clone();
+  const v = velocity.clone();
+  const w = spin.clone();
+  let time = 0;
+  points?.push(p.clone());
+  while (time < maxTime) {
+    airAcceleration(v, w, tuning, accel);
+    v.addScaledVector(accel, dt);
+    const previousZ = p.z;
+    p.addScaledVector(v, dt);
+    decaySpin(w, dt);
+    time += dt;
+    if (points && points.length < 400) points.push(p.clone());
+    if (p.z <= stopZ) {
+      const t = (previousZ - stopZ) / Math.max(previousZ - p.z, 1e-6);
+      const crossing = p.clone().addScaledVector(v, -(1 - t) * dt);
+      return { crossed: true, x: crossing.x, y: crossing.y, time: time - (1 - t) * dt };
+    }
+    if (p.y < radius && v.y < 0) return { crossed: false, x: p.x, y: radius, time };
+  }
+  return { crossed: false, x: p.x, y: p.y, time };
+}
+
+/**
+ * Turns the player's inputs into a launch.
+ *  - aim: where a clean, spin-free strike at this power would cross the goal line
+ *  - contact: point on the ball (x right, y up, inside the unit circle)
+ *  - power: 0..1 from the meter
+ */
+export function strike({ origin, aim, contact, power, tuning, stopZ, radius }) {
+  const offset = Math.min(1, Math.hypot(contact.x, contact.y));
+  // Off-centre strikes transfer less energy into pace, more into spin.
+  const speed = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power) * (1 - 0.18 * offset * offset);
+
+  const forward = new THREE.Vector3(aim.x - origin.x, 0, aim.z - origin.z).normalize();
+  const right = new THREE.Vector3(-forward.z, 0, forward.x);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  // Pick the elevation that sends a spin-free ball through the aim point. Spin then bends the
+  // real shot away from that line, which is exactly what the player has to read.
+  const noSpin = new THREE.Vector3();
+  const heightAt = angle => {
+    const v = forward.clone().multiplyScalar(speed * Math.cos(angle)).addScaledVector(up, speed * Math.sin(angle));
+    const result = simulate(origin, v, noSpin, tuning, { stopZ, radius, dt: 1 / 60 });
+    return result.crossed ? result.y : -1;
+  };
+  let low = THREE.MathUtils.degToRad(-3);
+  let high = THREE.MathUtils.degToRad(42);
+  if (heightAt(high) < aim.y) {
+    low = high; // not enough power to get there; loft it as high as it'll go
+  } else {
+    for (let i = 0; i < 16; i++) {
+      const mid = (low + high) / 2;
+      if (heightAt(mid) < aim.y) low = mid; else high = mid;
+    }
+  }
+  const elevation = (low + high) / 2;
+
+  // Spin. Striking the right side (contact.x > 0) spins the ball about +up, which curls it left;
+  // striking under it (contact.y < 0) gives backspin, which lifts; over the top gives topspin, which dips.
+  // A boot can put far more sidespin on a ball than top or back spin, hence the 0.6.
+  const spinAmount = MAX_SPIN * (0.35 + 0.65 * power);
+  const spin = new THREE.Vector3()
+    .addScaledVector(up, contact.x * spinAmount)
+    .addScaledVector(right, -contact.y * spinAmount * 0.6);
+
+  const velocity = forward.clone().multiplyScalar(speed * Math.cos(elevation)).addScaledVector(up, speed * Math.sin(elevation));
+  const knuckle = offset < 0.15 && power > 0.6;
+  return { velocity, spin, knuckle, overhit: Math.max(0, (power - OVERHIT) / (1 - OVERHIT)), forward, right };
+}
+
+/** Name for the HUD, from where the ball is being struck. */
+export function shotName(contact, power) {
+  const offset = Math.hypot(contact.x, contact.y);
+  if (offset < 0.15) return power > 0.6 ? 'KNUCKLEBALL' : 'DRIVEN';
+  if (contact.y < -0.7) return 'CHIP';
+  if (Math.abs(contact.x) > 0.35) return contact.x > 0 ? 'CURLER' : 'TRIVELA';
+  if (contact.y > 0.45) return 'DIPPING';
+  if (contact.y < -0.35) return 'LOFTED';
+  return 'DRIVEN';
+}

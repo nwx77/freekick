@@ -27,6 +27,11 @@ export const DEFAULTS = Object.freeze({
   // own travel he can stretch. Lower reaction / higher reach = harder to beat.
   keeperReaction: 0.18,
   keeperReach: 1.1,
+  // Ball flight: multipliers on real aerodynamics (1 = physically realistic), and how much
+  // of the flight path the aim guide draws (1 = all the way to the goal line).
+  magnus: 1,
+  drag: 1,
+  guideLength: 1,
   cameraX: 0.6,
   cameraHeight: 3.6,
   cameraDistance: 11.2,
@@ -50,6 +55,10 @@ const SECTIONS = [
     ['playerY', 'Model Y', -2, 2, .02], ['playerZ', 'Model Z', -2, 2, .02],
     ['playerYaw', 'Model facing', 0, 360, 1], ['contactTime', 'Ball contact', .25, 1.5, .01],
     ['animationSpeed', 'Animation speed', .4, 3, .05]
+  ]],
+  ['BALL PHYSICS', [
+    ['magnus', 'Spin strength (Magnus)', 0, 2, .05], ['drag', 'Air drag', 0, 2, .05],
+    ['guideLength', 'Aim guide length', 0, 1, .05]
   ]],
   ['KEEPER & CAMERA', [
     ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],
