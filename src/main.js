@@ -45,6 +45,7 @@ try {
   loading.querySelector('small').textContent = 'Check the browser console and public asset paths.';
 }
 
+window.__renderInfo = world.renderer.info; // TEMP smoke-test probe
 const timer = new Timer();
 function animate(timestamp) {
   requestAnimationFrame(animate);

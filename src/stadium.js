@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCrowd } from './crowd.js';
 
 // Everything here is in real metres (FIFA/IFAB sizes). The pitch group is scaled so its
 // markings stay proportional to the calibrated goal width; the goal itself is built from
@@ -265,7 +266,7 @@ function seatsAlongRow(loop, offset, y, spacing, out) {
     const t = (s - lengths[segment - 1]) / (lengths[segment] - lengths[segment - 1] || 1);
     const nx = THREE.MathUtils.lerp(a.nx, b.nx, t);
     const nz = THREE.MathUtils.lerp(a.nz, b.nz, t);
-    out.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), y, z: THREE.MathUtils.lerp(a.z, b.z, t), yaw: Math.atan2(-nx, -nz) });
+    out.push({ x: THREE.MathUtils.lerp(a.x, b.x, t), y, z: THREE.MathUtils.lerp(a.z, b.z, t), yaw: Math.atan2(-nx, -nz), lower: y < UPPER.base });
   }
 }
 
@@ -333,7 +334,12 @@ function seatingBowl(anisotropy) {
     seatMesh.setColorAt(index, color);
   });
   group.add(seatMesh);
+
+  // Bowl-local space is centred on the pitch, so the attacked goal line is at z = -LENGTH / 2.
+  const crowd = createCrowd(seats, { x: 0, z: -LENGTH / 2 });
+  group.add(crowd.mesh);
   group.userData.seatCount = seats.length;
+  group.userData.crowd = crowd;
   return group;
 }
 
@@ -461,5 +467,7 @@ export function createStadium({ anisotropy = 8 } = {}) {
     goal.position.set(settings.goalX, 0, settings.goalLine);
   }
 
-  return { group: root, setLayout, seatCount: bowl.userData.seatCount };
+  window.__crowdCount = bowl.userData.crowd.count; // TEMP smoke-test probe
+  window.__crowd = bowl.userData.crowd; // TEMP smoke-test probe
+  return { group: root, setLayout, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd };
 }

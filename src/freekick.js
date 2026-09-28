@@ -18,6 +18,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let state = 'idle'; // idle → runup → flight (ball keeps simulating until reset)
   let outcome = null; // null | 'goal' | 'miss'
   let saved = false;
+  let hitFrame = false; // struck a post or the crossbar
+  let nearMiss = false; // went wide or over, but close
   let kickerPhase = 'idle'; // idle | kicking | jogging | stopped
   let kickerStopTimer = 0;
   let charge = 0;
@@ -171,6 +173,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     state = 'idle';
     outcome = null;
     saved = false;
+    hitFrame = false;
+    nearMiss = false;
+    stadium.crowd.calm();
     kickerPhase = 'idle';
     charge = 0;
     charging = false;
@@ -210,6 +215,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     };
     state = 'runup';
     kickerPhase = 'kicking';
+    stadium.crowd.anticipate(true);
     runupTime = 0;
     playAnimation(kicker, assets, 'kick', { loop: false, speed: settings.animationSpeed, fade: 0.07 });
   }
@@ -242,8 +248,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       ui.goals.textContent = goals;
       playAnimation(keeper, assets, 'keeperMiss', { loop: false, speed: 1.25, fade: 0.1 });
       showMessage('GOAL!', true, 1.6);
+      stadium.crowd.react('goal');
     } else {
-      showMessage(saved ? 'SAVED' : 'MISS', false, 1.1);
+      showMessage(saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
+      stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
       kickerStopTimer = 0.9;
     }
     resetTimer = RESET_DELAY;
@@ -269,7 +277,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     if (distanceSquared >= minimum * minimum) return;
     const normal = distanceSquared > 1e-8 ? offset.normalize() : new THREE.Vector3(0, 0, 1);
     ball.position.copy(axisPoint).addScaledVector(normal, minimum);
-    bounce(normal, FRAME_BOUNCE);
+    if (bounce(normal, FRAME_BOUNCE)) hitFrame = true;
   }
 
   // Flat net panel. `axis` is the panel's normal axis; the ball is pushed back to
@@ -330,7 +338,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     const { x, y, z } = ball.position;
     // Whole ball over the line, as in the real rule.
     if (z + ballRadius < line) {
-      decide(x > left && x < right && y < height ? 'goal' : 'miss');
+      const scored = x > left && x < right && y < height;
+      // Within ~1.5 m of the frame counts as close enough for an "ooh".
+      const gap = Math.hypot(Math.max(left - x, x - right, 0), Math.max(y - height, 0));
+      nearMiss = !scored && gap < 1.5;
+      decide(scored ? 'goal' : 'miss');
     }
   }
 
@@ -434,6 +446,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
     updateKicker(dt);
     updateKeeper(dt);
+    stadium.crowd.update(dt);
     if (resetTimer > 0 && (resetTimer -= dt) <= 0) reset();
     updateCamera();
     if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
