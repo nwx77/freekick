@@ -6,24 +6,53 @@ const ANIMATIONS = {
   idle: 'offensive idle.fbx',
   kick: 'soccer penalty kick.fbx',
   keeperIdle: 'goalkeeper idle.fbx',
-  diveLeft: 'goalkeeper diving save (2).fbx',
-  diveRight: 'goalkeeper diving save.fbx',
   keeperMiss: 'goalkeeper miss.fbx',
+  // Keeper saves. Which side each one goes is read from its root motion at load time,
+  // so the file names don't have to be right. Clips that run far off the line are left out.
+  saveCenter: 'goalkeeper catch (4).fbx',
+  saveShortA: 'goalkeeper catch.fbx',
+  saveShortB: 'goalkeeper body block (3).fbx',
+  diveA: 'goalkeeper diving save (2).fbx',
+  diveB: 'goalkeeper diving save.fbx',
+  sidestepA: 'goalkeeper sidestep.fbx',
+  sidestepB: 'goalkeeper sidestep (2).fbx',
   jog: 'jog forward.fbx',
   standUp: 'standing up.fbx'
 };
 
-function withoutHorizontalRootMotion(source) {
+// Strips horizontal root motion so clips play in place (game code owns where characters
+// are), but records it first. The keeper replays that recorded motion, stretched to the
+// shot, so his body travels exactly when the animation leaps.
+function splitRootMotion(source) {
   const clip = source.clone();
+  let motion = { times: new Float32Array([0]), x: new Float32Array([0]), z: new Float32Array([0]) };
   for (const track of clip.tracks) {
     if (!/Hips\.position$/.test(track.name)) continue;
     const [startX, , startZ] = track.values;
-    for (let index = 0; index < track.values.length; index += 3) {
-      track.values[index] = startX;
-      track.values[index + 2] = startZ;
+    const count = track.times.length;
+    motion = { times: Float32Array.from(track.times), x: new Float32Array(count), z: new Float32Array(count) };
+    for (let key = 0; key < count; key++) {
+      motion.x[key] = track.values[key * 3] - startX; // centimetres, character space
+      motion.z[key] = track.values[key * 3 + 2] - startZ;
+      track.values[key * 3] = startX;
+      track.values[key * 3 + 2] = startZ;
     }
   }
-  return clip;
+
+  // Full stretch: the first moment the body has covered 90% of its sideways travel.
+  let lateral = 0;
+  let peak = 0;
+  for (let key = 0; key < motion.x.length; key++) {
+    if (Math.abs(motion.x[key]) > Math.abs(lateral)) lateral = motion.x[key];
+  }
+  for (let key = 0; key < motion.x.length; key++) {
+    if (Math.abs(motion.x[key]) >= Math.abs(lateral) * 0.9) { peak = motion.times[key]; break; }
+  }
+  const moves = Math.abs(lateral) > 20;
+  motion.lateral = lateral;
+  motion.stretchTime = moves ? peak : Math.min(0.6, clip.duration * 0.3);
+  motion.moves = moves;
+  return { clip, motion };
 }
 
 export async function loadAssets(onProgress = () => {}) {
@@ -45,13 +74,14 @@ export async function loadAssets(onProgress = () => {}) {
     child.receiveShadow = true;
   });
 
-  return {
-    character,
-    clips: Object.fromEntries(Object.keys(ANIMATIONS).map((name, index) => [
-      name,
-      withoutHorizontalRootMotion(animationSources[index].animations[0])
-    ]))
-  };
+  const clips = {};
+  const rootMotion = {};
+  Object.keys(ANIMATIONS).forEach((name, index) => {
+    const { clip, motion } = splitRootMotion(animationSources[index].animations[0]);
+    clips[name] = clip;
+    rootMotion[name] = motion;
+  });
+  return { character, clips, rootMotion };
 }
 
 // Classic 32-panel ball (truncated icosahedron) with radius 1; scale it to the ball radius.

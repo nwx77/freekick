@@ -23,6 +23,10 @@ export const DEFAULTS = Object.freeze({
   animationSpeed: 0.9,
   keeperScale: 1,
   keeperDepth: 0.2,
+  // Difficulty: how long after the kick he reacts, and how far past each save clip's
+  // own travel he can stretch. Lower reaction / higher reach = harder to beat.
+  keeperReaction: 0.18,
+  keeperReach: 1.1,
   cameraX: 0.6,
   cameraHeight: 3.6,
   cameraDistance: 11.2,
@@ -49,6 +53,7 @@ const SECTIONS = [
   ]],
   ['KEEPER & CAMERA', [
     ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],
+    ['keeperReaction', 'Keeper reaction (s)', .05, .6, .01], ['keeperReach', 'Keeper reach', .5, 1.6, .05],
     ['cameraX', 'Camera X', -10, 10, .1], ['cameraHeight', 'Camera height', 1, 15, .1],
     ['cameraDistance', 'Camera distance', 2, 25, .1], ['cameraLookY', 'Camera look height', 0, 6, .05]
   ]]

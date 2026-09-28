@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createBall, createCharacter, playAnimation } from './assets.js';
+import { createKeeper } from './keeper.js';
 import { createStadium } from './stadium.js';
 
 const BASE_BALL_RADIUS = 0.11;
@@ -30,7 +31,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let resetTimer = 0;
   let attempts = 0;
   let goals = 0;
-  let keeperActed = false;
+  let predictedX = 0;
+  let arrival = 0; // seconds from the kick until the ball reaches the goal line
   let messageTimer = 0;
   let pendingShot = null;
 
@@ -66,20 +68,15 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   scene.add(goalBox);
 
   const kicker = createCharacter(assets, 0x745cff);
-  const keeper = createCharacter(assets, 0xffb52f);
+  const goalkeeper = createKeeper(assets);
+  const keeper = goalkeeper.root;
   scene.add(kicker, keeper);
   playAnimation(kicker, assets, 'idle', { fade: 0 });
-  playAnimation(keeper, assets, 'keeperIdle', { fade: 0 });
 
   kicker.userData.mixer.addEventListener('finished', ({ action }) => {
     if (action.getClip() !== assets.clips.kick || kickerPhase !== 'kicking') return;
     kickerPhase = 'jogging';
     playAnimation(kicker, assets, 'jog', { speed: 1, fade: 0.2 });
-  });
-  keeper.userData.mixer.addEventListener('finished', ({ action }) => {
-    const clip = action.getClip();
-    const dived = clip === assets.clips.diveLeft || clip === assets.clips.diveRight;
-    if (dived && outcome !== 'goal') playAnimation(keeper, assets, 'standUp', { loop: false, speed: 1.1, fade: 0.15 });
   });
 
   const goal = () => ({
@@ -118,8 +115,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       .addScaledVector(direction, -settings.kickDistance * Math.cos(angle))
       .addScaledVector(side, -settings.kickDistance * Math.sin(angle));
     faceBall();
-    keeper.position.set(settings.goalX, 0, settings.goalLine + settings.keeperDepth);
-    keeper.rotation.set(0, Math.PI, 0);
+    goalkeeper.reset(settings);
   }
 
   function configureCharacter(character, scale) {
@@ -184,11 +180,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     curveForce = 0;
     pendingShot = null;
     velocity.set(0, 0, 0);
-    keeperActed = false;
     ui.power.style.width = '0%';
     ui.shoot.classList.remove('charging');
     playAnimation(kicker, assets, 'idle');
-    playAnimation(keeper, assets, 'keeperIdle');
     placeActors();
   }
 
@@ -216,6 +210,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     state = 'runup';
     kickerPhase = 'kicking';
     stadium.crowd.anticipate(true);
+    goalkeeper.prepare(settings);
     runupTime = 0;
     playAnimation(kicker, assets, 'kick', { loop: false, speed: settings.animationSpeed, fade: 0.07 });
   }
@@ -233,6 +228,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     velocity.set(direction.x * horizontalSpeed, verticalSpeed, direction.z * horizontalSpeed);
     shotSide.set(-direction.z, 0, direction.x);
     curveForce = curve * (4 + power * 6);
+
+    // Where the ball crosses the goal line, including the swerve from curve.
+    const toLine = (settings.goalLine - ball.position.z) / velocity.z;
+    predictedX = ball.position.x + velocity.x * toLine + 0.5 * curveForce * shotSide.x * toLine * toLine;
+    arrival = toLine;
     state = 'flight';
     flightTime = 0;
     attempts += 1;
@@ -246,7 +246,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     if (result === 'goal') {
       goals += 1;
       ui.goals.textContent = goals;
-      playAnimation(keeper, assets, 'keeperMiss', { loop: false, speed: 1.25, fade: 0.1 });
+      goalkeeper.onGoal();
       showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
     } else {
@@ -269,15 +269,21 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     return true;
   }
 
-  // Solid round bar (post or crossbar), given as the closest point on the bar's axis.
-  function collideBar(axisPoint, radius) {
+  // Ball against a round solid, given the closest point on the solid's axis.
+  // Returns true when the ball was moving into it (a real hit, not just resting contact).
+  function collideRound(axisPoint, radius, restitution) {
     const offset = ball.position.clone().sub(axisPoint);
     const minimum = radius + ballRadius;
     const distanceSquared = offset.lengthSq();
-    if (distanceSquared >= minimum * minimum) return;
+    if (distanceSquared >= minimum * minimum) return false;
     const normal = distanceSquared > 1e-8 ? offset.normalize() : new THREE.Vector3(0, 0, 1);
     ball.position.copy(axisPoint).addScaledVector(normal, minimum);
-    if (bounce(normal, FRAME_BOUNCE)) hitFrame = true;
+    return bounce(normal, restitution);
+  }
+
+  // Post or crossbar.
+  function collideBar(axisPoint, radius) {
+    if (collideRound(axisPoint, radius, FRAME_BOUNCE)) hitFrame = true;
   }
 
   // Flat net panel. `axis` is the panel's normal axis; the ball is pushed back to
@@ -313,19 +319,16 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     collideNet('y', height, withinDepth && withinWidth);
   }
 
+  // The keeper's body is a set of capsules on his bones (torso, arms, legs), refreshed from
+  // his animated pose every frame, so he only stops shots his body actually reaches.
+  const onSegment = new THREE.Vector3();
+  const segment = new THREE.Vector3();
   function collideKeeper() {
-    const dx = ball.position.x - keeper.position.x;
-    const dz = ball.position.z - keeper.position.z;
-    const radius = 0.45 * settings.playerScale * settings.keeperScale + ballRadius;
-    const height = 1.9 * settings.playerScale * settings.keeperScale;
-    if (ball.position.y > height || dx * dx + dz * dz >= radius * radius) return;
-    const length = Math.hypot(dx, dz) || 1;
-    const normal = new THREE.Vector3(dx / length, 0, dz / length);
-    ball.position.x = keeper.position.x + normal.x * radius;
-    ball.position.z = keeper.position.z + normal.z * radius;
-    if (bounce(normal, 0.55)) {
-      velocity.y = Math.max(velocity.y, 1.6);
-      if (!outcome) {
+    for (const { a, b, size } of goalkeeper.capsules) {
+      segment.subVectors(b, a);
+      const t = THREE.MathUtils.clamp(onSegment.subVectors(ball.position, a).dot(segment) / (segment.lengthSq() || 1), 0, 1);
+      onSegment.copy(a).addScaledVector(segment, t);
+      if (collideRound(onSegment, size, 0.45) && !outcome && !saved) {
         saved = true;
         showMessage('SAVED', false, 0.6);
       }
@@ -390,17 +393,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   }
 
   function updateKeeper(dt) {
-    const { left, right } = goal();
-    let targetX = settings.goalX;
-    if (state === 'flight' && flightTime > 0.12 && !outcome) {
-      targetX = THREE.MathUtils.clamp(ball.position.x, left + 0.5, right - 0.5);
-      if (!keeperActed) {
-        playAnimation(keeper, assets, targetX < keeper.position.x ? 'diveLeft' : 'diveRight', { loop: false, speed: 1.45, fade: 0.07 });
-        keeperActed = true;
-      }
-    }
-    if (!outcome) keeper.position.x = THREE.MathUtils.damp(keeper.position.x, targetX, 4.2, dt);
-    keeper.userData.mixer.update(dt);
+    const shot = state === 'flight' ? { flightTime, predictedX, arrival } : null;
+    goalkeeper.update(dt, settings, shot);
   }
 
   function updateCamera() {
@@ -434,6 +428,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       ui.power.style.width = `${charge * 100}%`;
     }
 
+    // Pose the keeper first, so this frame's physics collides with where his body is now.
+    updateKeeper(dt);
+
     if (state === 'flight') {
       flightTime += dt;
       const steps = Math.ceil(dt / (1 / 240));
@@ -445,7 +442,6 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     }
 
     updateKicker(dt);
-    updateKeeper(dt);
     stadium.crowd.update(dt);
     if (resetTimer > 0 && (resetTimer -= dt) <= 0) reset();
     updateCamera();
