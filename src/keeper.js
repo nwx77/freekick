@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCharacter, playAnimation } from './assets.js';
+import { createCharacter, playAnimation, sampleRoot } from './assets.js';
 
 // Goalkeeper behaviour:
 //  - During the run-up he shuffles (sidestep clip) to a ready spot, angled toward the ball.
@@ -23,17 +23,6 @@ const LIMBS = [
   ['mixamorigLeftUpLeg', 'mixamorigLeftFoot', 0.11, 0],
   ['mixamorigRightUpLeg', 'mixamorigRightFoot', 0.11, 0]
 ];
-
-function sampleRoot(motion, time) {
-  const { times, x, z } = motion;
-  if (time <= times[0]) return [x[0], z[0]];
-  const last = times.length - 1;
-  if (time >= times[last]) return [x[last], z[last]];
-  let i = 1;
-  while (times[i] < time) i++;
-  const t = (time - times[i - 1]) / (times[i] - times[i - 1]);
-  return [x[i - 1] + (x[i] - x[i - 1]) * t, z[i - 1] + (z[i] - z[i - 1]) * t];
-}
 
 export function createKeeper(assets) {
   const root = createCharacter(assets, 0xffb52f);
@@ -152,7 +141,9 @@ export function createKeeper(assets) {
       }
     }
 
-    if (shot && !outcome && (phase === 'set' || phase === 'shuffle' || phase === 'ready') && shot.flightTime >= settings.keeperReaction) {
+    // shot.delay: extra hesitation, e.g. a stutter run-up he couldn't read.
+    const reaction = settings.keeperReaction + (shot?.delay ?? 0);
+    if (shot && !outcome && (phase === 'set' || phase === 'shuffle' || phase === 'ready') && shot.flightTime >= reaction) {
       startDive(settings, shot.predictedX, shot.arrival - shot.flightTime);
     }
 

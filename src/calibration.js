@@ -19,7 +19,6 @@ export const DEFAULTS = Object.freeze({
   playerYaw: 180,
   kickDistance: 3.35,
   runupAngle: 39,
-  contactTime: 0.85,
   animationSpeed: 0.9,
   keeperScale: 1,
   keeperDepth: 0.2,
@@ -53,8 +52,8 @@ const SECTIONS = [
   ['PLAYER & ANIMATION', [
     ['playerScale', 'Player scale', .5, 2, .01], ['playerX', 'Model X', -2, 2, .02],
     ['playerY', 'Model Y', -2, 2, .02], ['playerZ', 'Model Z', -2, 2, .02],
-    ['playerYaw', 'Model facing', 0, 360, 1], ['contactTime', 'Ball contact', .25, 1.5, .01],
-    ['animationSpeed', 'Animation speed', .4, 3, .05]
+    ['playerYaw', 'Model facing', 0, 360, 1],
+    ['animationSpeed', 'Kick animation speed', .4, 3, .05]
   ]],
   ['BALL PHYSICS', [
     ['magnus', 'Spin strength (Magnus)', 0, 2, .05], ['drag', 'Air drag', 0, 2, .05],

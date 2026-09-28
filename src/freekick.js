@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { createBall, createCharacter, playAnimation } from './assets.js';
+import { createBall } from './assets.js';
 import { createKeeper } from './keeper.js';
+import { createKicker, STYLES } from './kicker.js';
 import { createStadium } from './stadium.js';
 import { airAcceleration, decaySpin, OVERHIT, shotName, simulate, strike } from './ballflight.js';
 
@@ -8,7 +9,6 @@ const BASE_BALL_RADIUS = 0.11;
 const PREVIEW_POWER = 0.6; // power the guide assumes until you start charging
 const CONTACT_SPEED = 1.1; // contact cursor travel per second with WASD / arrows
 const KNUCKLE_WOBBLE = 3.5; // m/s² of erratic swerve on a spinless, fast strike
-const JOG_SPEED = 2.6; // "jog forward" travels ~2.15 m per 0.83 s loop at player scale 1.
 const RESET_DELAY = 2.8; // seconds of game time after the result
 
 // Net surfaces soak up most of the ball's energy instead of bouncing it back out.
@@ -24,12 +24,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let saved = false;
   let hitFrame = false; // struck a post or the crossbar
   let nearMiss = false; // went wide or over, but close
-  let kickerPhase = 'idle'; // idle | kicking | jogging | stopped
-  let kickerStopTimer = 0;
   let charge = 0;
   let charging = false;
-  let runupTime = 0;
   let flightTime = 0;
+  let runupStyle = 'classic'; // selected: classic | power | stutter | random
+  const RUNUP_ORDER = ['classic', 'power', 'stutter', 'random'];
   let knuckle = null; // { right, phases } while a knuckleball is in the air
   const contact = { x: 0, y: 0 }; // strike point on the ball, kept between shots like EA FC
   const heldKeys = new Set();
@@ -83,17 +82,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   goalBox.renderOrder = 9;
   scene.add(goalBox);
 
-  const kicker = createCharacter(assets, 0x745cff);
+  const taker = createKicker(assets);
+  const kicker = taker.root;
   const goalkeeper = createKeeper(assets);
   const keeper = goalkeeper.root;
   scene.add(kicker, keeper);
-  playAnimation(kicker, assets, 'idle', { fade: 0 });
-
-  kicker.userData.mixer.addEventListener('finished', ({ action }) => {
-    if (action.getClip() !== assets.clips.kick || kickerPhase !== 'kicking') return;
-    kickerPhase = 'jogging';
-    playAnimation(kicker, assets, 'jog', { speed: 1, fade: 0.2 });
-  });
 
   const goal = () => ({
     left: settings.goalX - settings.goalWidth / 2,
@@ -109,28 +102,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     messageTimer = seconds;
   }
 
-  function kickDirection() {
-    return new THREE.Vector3(settings.goalX - settings.kickX, 0, settings.goalLine - settings.kickZ).normalize();
-  }
 
-  function faceBall() {
-    const dx = ball.position.x - kicker.position.x;
-    const dz = ball.position.z - kicker.position.z;
-    if (dx * dx + dz * dz > 0.0001) kicker.rotation.set(0, Math.atan2(-dx, -dz), 0);
-  }
-
-  function placeActors() {
-    const direction = kickDirection();
+  function placeActors(intro = false) {
     ball.position.set(settings.kickX, ballRadius, settings.kickZ);
     ball.rotation.set(0, 0, 0);
-
-    // Right-footed approach from behind-left, so the camera behind the ball can see it.
-    const angle = THREE.MathUtils.degToRad(settings.runupAngle);
-    const side = new THREE.Vector3(-direction.z, 0, direction.x);
-    kicker.position.set(settings.kickX, 0, settings.kickZ)
-      .addScaledVector(direction, -settings.kickDistance * Math.cos(angle))
-      .addScaledVector(side, -settings.kickDistance * Math.sin(angle));
-    faceBall();
+    taker.reset(settings, { intro });
     goalkeeper.reset(settings);
   }
 
@@ -181,7 +157,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     updateCamera();
   }
 
-  function reset() {
+  // intro: play the place-the-ball + walk-back routine (on a new kick spot), not on retries.
+  function reset(intro = false) {
     resetTimer = 0;
     state = 'idle';
     outcome = null;
@@ -189,10 +166,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     hitFrame = false;
     nearMiss = false;
     stadium.crowd.calm();
-    kickerPhase = 'idle';
     charge = 0;
     charging = false;
-    runupTime = 0;
     flightTime = 0;
     knuckle = null;
     pendingShot = null;
@@ -201,15 +176,44 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     ui.power.style.width = '0%';
     ui.power.classList.remove('over');
     ui.shoot.classList.remove('charging');
-    playAnimation(kicker, assets, 'idle');
-    placeActors();
+    placeActors(intro === true);
   }
 
   function startCharge() {
     if (state !== 'idle' || charging) return;
+    // During the place-and-walk-back routine, the first press just skips it.
+    if (!taker.ready()) {
+      taker.skipIntro();
+      return;
+    }
     charging = true;
     ui.shoot.classList.add('charging');
   }
+
+  // ---------- Run-up styles ----------
+  function markStyle(picked = null) {
+    for (const button of ui.styles.querySelectorAll('[data-style]')) {
+      button.classList.toggle('active', button.dataset.style === runupStyle);
+      button.classList.toggle('picked', button.dataset.style === picked);
+    }
+  }
+  function selectStyle(name) {
+    runupStyle = name;
+    markStyle();
+  }
+  // Random picks at the moment you release, so you can't plan around it.
+  const resolveStyle = () => runupStyle === 'random'
+    ? Object.keys(STYLES)[Math.floor(Math.random() * Object.keys(STYLES).length)]
+    : runupStyle;
+  // The guide can only know a fixed style; Random previews as Classic.
+  const previewStyle = () => STYLES[runupStyle] ?? STYLES.classic;
+
+  ui.styles.addEventListener('click', event => {
+    const button = event.target.closest('[data-style]');
+    if (!button) return;
+    selectStyle(button.dataset.style);
+    button.blur();
+  });
 
   function releaseCharge() {
     if (!charging || state !== 'idle') return;
@@ -218,42 +222,43 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     const direction = aimTarget.clone().sub(ball.position);
     direction.y = 0;
     direction.normalize();
+    const styleName = resolveStyle();
     pendingShot = {
       power: Math.max(0.12, charge),
       contact: { ...contact },
       direction,
       target: aimTarget.clone(),
-      start: kicker.position.clone(),
-      end: ball.position.clone().addScaledVector(direction, -0.42).setY(0)
+      style: STYLES[styleName]
     };
+    if (runupStyle === 'random') markStyle(styleName);
     state = 'runup';
-    kickerPhase = 'kicking';
     stadium.crowd.anticipate(true);
     goalkeeper.prepare(settings);
-    runupTime = 0;
-    playAnimation(kicker, assets, 'kick', { loop: false, speed: settings.animationSpeed, fade: 0.07 });
+    taker.startRunup(settings, styleName, direction);
   }
 
   const tuning = () => ({ magnus: settings.magnus, drag: settings.drag });
 
-  function plan(power, strikeContact, target) {
+  function plan(power, strikeContact, target, style) {
     return strike({
       origin: ball.position, aim: target, contact: strikeContact, power,
-      tuning: tuning(), stopZ: settings.goalLine, radius: ballRadius
+      tuning: tuning(), stopZ: settings.goalLine, radius: ballRadius, speedScale: style.speedScale
     });
   }
 
   function launch() {
-    const { power, contact: strikeContact, target } = pendingShot;
-    const shot = plan(power, strikeContact, target);
+    const { power, contact: strikeContact, target, style } = pendingShot;
+    const shot = plan(power, strikeContact, target, style);
     velocity.copy(shot.velocity);
     spin.copy(shot.spin);
 
     // Overhitting: past the red line the strike loses control, usually rising and drifting.
-    if (shot.overhit > 0) {
+    // The power run-up makes that worse.
+    const overhit = shot.overhit * style.control;
+    if (overhit > 0) {
       const speed = velocity.length();
-      velocity.y += speed * shot.overhit * (0.03 + Math.random() * 0.06);
-      velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * shot.overhit * 0.07);
+      velocity.y += speed * overhit * (0.03 + Math.random() * 0.06);
+      velocity.applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * overhit * 0.07);
     }
 
     // A fast, near-spinless strike wobbles unpredictably (the knuckleball).
@@ -284,8 +289,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     } else {
       showMessage(saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
       stadium.crowd.react(saved || hitFrame || nearMiss ? 'ooh' : 'groan');
-      kickerStopTimer = 0.9;
     }
+    taker.onOutcome(result);
     resetTimer = RESET_DELAY;
   }
 
@@ -450,28 +455,13 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   }
 
   function updateKicker(dt) {
-    if (state === 'runup') {
-      runupTime += dt;
-      const progress = Math.min(1, runupTime / settings.contactTime);
-      const smooth = progress * progress * (3 - 2 * progress);
-      kicker.position.lerpVectors(pendingShot.start, pendingShot.end, smooth);
-      if (progress < 0.9) faceBall();
-      if (progress >= 1) launch();
-    } else if (kickerPhase === 'jogging') {
-      // Follow the shot up the pitch, then pull up if it didn't go in.
-      const { direction } = pendingShot;
-      kicker.rotation.y = THREE.MathUtils.damp(kicker.rotation.y, Math.atan2(-direction.x, -direction.z), 6, dt);
-      kicker.position.addScaledVector(direction, JOG_SPEED * settings.playerScale * dt);
-      if (outcome === 'miss' && (kickerStopTimer -= dt) <= 0) {
-        kickerPhase = 'stopped';
-        playAnimation(kicker, assets, 'idle', { fade: 0.35 });
-      }
-    }
-    kicker.userData.mixer.update(dt);
+    // The ball leaves the boot on the exact frame the kick animation's foot meets it.
+    if (taker.update(dt, settings) === 'contact' && state === 'runup') launch();
+    ui.shoot.querySelector('strong').textContent = taker.inIntro() ? 'SKIP' : 'HOLD TO SHOOT';
   }
 
   function updateKeeper(dt) {
-    const shot = state === 'flight' ? { flightTime, predictedX, arrival } : null;
+    const shot = state === 'flight' ? { flightTime, predictedX, arrival, delay: pendingShot.style.keeperDelay } : null;
     goalkeeper.update(dt, settings, shot);
   }
 
@@ -525,7 +515,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     guide.visible = state === 'idle' && settings.guideLength > 0;
     if (!guide.visible) return;
     const power = charging ? Math.min(charge, OVERHIT) : PREVIEW_POWER;
-    const shot = plan(Math.max(0.12, power), contact, aimTarget);
+    const shot = plan(Math.max(0.12, power), contact, aimTarget, previewStyle());
     const points = [];
     const result = simulate(ball.position, shot.velocity, shot.spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius, points });
     const count = Math.max(2, Math.min(GUIDE_POINTS, Math.round(points.length * settings.guideLength)));
@@ -597,7 +587,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     picking = false;
     document.body.classList.remove('picking');
     applyWorldSettings();
-    reset();
+    reset(true); // new spot: he places the ball and walks back
     markSpot(name);
   }
 
@@ -680,6 +670,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     if (event.code === 'KeyR') reset();
     if (HOTKEYS[event.code]) choosePreset(HOTKEYS[event.code]);
     if (event.code === 'KeyP') togglePicking();
+    if (event.code === 'KeyQ') selectStyle(RUNUP_ORDER[(RUNUP_ORDER.indexOf(runupStyle) + 1) % RUNUP_ORDER.length]);
     if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(event.code)) {
       event.preventDefault(); // arrows would otherwise scroll the page
       heldKeys.add(event.code);
@@ -712,7 +703,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   ui.reset.addEventListener('click', reset);
 
   applyWorldSettings();
-  reset();
+  reset(true);
   setContact(0, 0);
+  markStyle();
   return { update, applySettings, reset };
 }

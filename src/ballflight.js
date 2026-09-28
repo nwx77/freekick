@@ -74,10 +74,10 @@ export function simulate(origin, velocity, spin, tuning, { stopZ, maxTime = 4, d
  *  - contact: point on the ball (x right, y up, inside the unit circle)
  *  - power: 0..1 from the meter
  */
-export function strike({ origin, aim, contact, power, tuning, stopZ, radius }) {
+export function strike({ origin, aim, contact, power, tuning, stopZ, radius, speedScale = 1 }) {
   const offset = Math.min(1, Math.hypot(contact.x, contact.y));
   // Off-centre strikes transfer less energy into pace, more into spin.
-  const speed = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power) * (1 - 0.18 * offset * offset);
+  const speed = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power) * (1 - 0.18 * offset * offset) * speedScale;
 
   const forward = new THREE.Vector3(aim.x - origin.x, 0, aim.z - origin.z).normalize();
   const right = new THREE.Vector3(-forward.z, 0, forward.x);

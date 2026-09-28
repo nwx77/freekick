@@ -5,6 +5,12 @@ import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 const ANIMATIONS = {
   idle: 'offensive idle.fbx',
   kick: 'soccer penalty kick.fbx',
+  // Kicker's free-kick routine: place the ball, walk back, stand, run in.
+  placeBall: 'goalkeeper placing ball.fbx',
+  walkBack: 'walking-backwards.fbx',
+  stance: 'idle-standing.fbx',
+  sprint: 'sprint.fbx',
+  strikeJog: 'strike foward jog.fbx', // running strike, used by the power run-up
   keeperIdle: 'goalkeeper idle.fbx',
   keeperMiss: 'goalkeeper miss.fbx',
   // Keeper saves. Which side each one goes is read from its root motion at load time,
@@ -53,6 +59,18 @@ function splitRootMotion(source) {
   motion.stretchTime = moves ? peak : Math.min(0.6, clip.duration * 0.3);
   motion.moves = moves;
   return { clip, motion };
+}
+
+/** Recorded root motion (centimetres, character space) at a clip time: [x, z]. */
+export function sampleRoot(motion, time) {
+  const { times, x, z } = motion;
+  if (time <= times[0]) return [x[0], z[0]];
+  const last = times.length - 1;
+  if (time >= times[last]) return [x[last], z[last]];
+  let i = 1;
+  while (times[i] < time) i++;
+  const t = (time - times[i - 1]) / (times[i] - times[i - 1]);
+  return [x[i - 1] + (x[i] - x[i - 1]) * t, z[i - 1] + (z[i] - z[i - 1]) * t];
 }
 
 export async function loadAssets(onProgress = () => {}) {
@@ -158,12 +176,13 @@ export function createCharacter(assets, color) {
   return root;
 }
 
-export function playAnimation(character, assets, name, { loop = true, speed = 1, fade = 0.12 } = {}) {
+export function playAnimation(character, assets, name, { loop = true, speed = 1, fade = 0.12, startAt = 0 } = {}) {
   if (character.userData.clip === name && loop) return;
   const next = character.userData.mixer.clipAction(assets.clips[name]);
   const previous = character.userData.action;
   if (previous && previous !== next) previous.fadeOut(fade);
   next.reset().setEffectiveTimeScale(speed).setEffectiveWeight(1);
+  next.time = startAt;
   next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
   next.clampWhenFinished = !loop;
   next.fadeIn(fade).play();

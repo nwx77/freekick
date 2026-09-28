@@ -84,7 +84,7 @@ canvas { display: block; cursor: crosshair; }
   right: 18px;
   bottom: 20px;
   display: grid;
-  grid-template-columns: auto 150px 155px auto;
+  grid-template-columns: auto 150px auto 155px auto;
   align-items: center;
   gap: 10px;
   padding: 12px;
@@ -235,4 +235,27 @@ body.picking canvas { cursor: cell; }
 
 @media (max-width: 800px) {
   #spots { top: auto; bottom: 150px; right: 8px; width: 132px; }
+}
+
+/* Run-up style picker */
+#styles { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 128px; }
+#styles > span { grid-column: 1 / -1; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .13em; }
+#styles button {
+  padding: 5px 3px;
+  border: 1px solid #ffffff1c;
+  border-radius: 3px;
+  color: #c9d6cc;
+  font-size: 8px;
+  font-weight: 850;
+  letter-spacing: .05em;
+  background: #ffffff06;
+  cursor: pointer;
+}
+#styles button:hover { border-color: #7dff7566; }
+#styles button.active { border-color: #7dff79; color: #07130e; background: #7dff79; }
+/* With Random selected, this marks the style it rolled for the last shot. */
+#styles button.picked { border-color: #fff06b; box-shadow: inset 0 0 0 1px #fff06b; }
+
+@media (max-width: 800px) {
+  #styles { display: none; }
 }
