@@ -162,6 +162,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
   function applyWorldSettings() {
     stadium.setLayout(settings);
+    solidInverses = stadium.solids.map(mesh => mesh.matrixWorld.clone().invert());
     // Keep the shadow map centred on the area between the kick spot and the goal.
     sun.target.position.set(settings.goalX, 0, (settings.goalLine + settings.kickZ) / 2);
     sun.position.set(settings.goalX - 22, 42, settings.goalLine + 45);
@@ -313,6 +314,34 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     return bounce(normal, restitution);
   }
 
+  // Ball against any box mesh (ad boards now; the wall and obstacles can reuse this).
+  // Works in the box's own space so rotation, tilt, and the pitch scale are all handled.
+  const local = new THREE.Vector3();
+  const closest = new THREE.Vector3();
+  function collideBox(mesh, inverse, restitution) {
+    const { width, height, depth } = mesh.geometry.parameters;
+    local.copy(ball.position).applyMatrix4(inverse);
+    closest.set(
+      THREE.MathUtils.clamp(local.x, -width / 2, width / 2),
+      THREE.MathUtils.clamp(local.y, -height / 2, height / 2),
+      THREE.MathUtils.clamp(local.z, -depth / 2, depth / 2)
+    ).applyMatrix4(mesh.matrixWorld);
+    const offset = ball.position.clone().sub(closest);
+    const distance = offset.length();
+    if (distance >= ballRadius) return false;
+    // Centre inside the box (only at extreme speed): push out through whichever face it came from.
+    const normal = distance > 1e-6
+      ? offset.divideScalar(distance)
+      : new THREE.Vector3(0, 0, Math.sign(previous.clone().applyMatrix4(inverse).z) || 1).transformDirection(mesh.matrixWorld);
+    ball.position.copy(closest).addScaledVector(normal, ballRadius);
+    return bounce(normal, restitution);
+  }
+
+  let solidInverses = [];
+  function collideSolids() {
+    stadium.solids.forEach((mesh, i) => collideBox(mesh, solidInverses[i], 0.45));
+  }
+
   // Post or crossbar.
   function collideBar(axisPoint, radius) {
     if (collideRound(axisPoint, radius, FRAME_BOUNCE)) hitFrame = true;
@@ -416,6 +445,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
     collideKeeper();
     collideGoal();
+    collideSolids();
     judge();
   }
 

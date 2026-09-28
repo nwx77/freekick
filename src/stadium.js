@@ -180,7 +180,9 @@ function adBoards(anisotropy) {
     board.position.set(x, 0.47, z);
     board.rotation.set(-0.12, yaw, 0, 'YXZ'); // lean back slightly, like real LED boards
     group.add(board);
+    group.userData.boards.push(board);
   };
+  group.userData.boards = [];
   place(99, -38, LENGTH / 2, Math.PI / 2);
   place(99, 38, LENGTH / 2, -Math.PI / 2);
   place(64, 0, -5, 0);
@@ -439,7 +441,8 @@ export function createStadium({ anisotropy = 8 } = {}) {
 
   const bowl = seatingBowl(anisotropy);
   bowl.position.z = LENGTH / 2;
-  pitch.add(grass, apron, pitchMarkings(), cornerFlags(), adBoards(anisotropy), bowl);
+  const boards = adBoards(anisotropy);
+  pitch.add(grass, apron, pitchMarkings(), cornerFlags(), boards, bowl);
 
   // The goal lives outside the scaled pitch so it uses the calibration numbers exactly.
   const netMaterial = new THREE.MeshStandardMaterial({
@@ -465,7 +468,10 @@ export function createStadium({ anisotropy = 8 } = {}) {
       root.add(goal);
     }
     goal.position.set(settings.goalX, 0, settings.goalLine);
+    root.updateMatrixWorld(true);
   }
 
-  return { group: root, setLayout, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd };
+  // Solid props the ball can hit (world matrices are current after setLayout).
+  const solids = boards.userData.boards;
+  return { group: root, setLayout, seatCount: bowl.userData.seatCount, crowd: bowl.userData.crowd, solids };
 }
