@@ -98,6 +98,10 @@ export async function loadAssets(onProgress = () => {}) {
     if (!child.isMesh) return;
     child.castShadow = true;
     child.receiveShadow = true;
+    // Skinned meshes cache a bounding sphere from whatever pose they're in the first time
+    // they're culled (before any animation has posed the bones it can be a single point),
+    // so the shadow pass can wrongly skip them. There are only two characters: never cull.
+    if (child.isSkinnedMesh) child.frustumCulled = false;
   });
 
   const clips = {};
