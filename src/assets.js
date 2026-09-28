@@ -10,7 +10,9 @@ const ANIMATIONS = {
   walkBack: 'walking-backwards.fbx',
   stance: 'idle-standing.fbx',
   sprint: 'sprint.fbx',
-  strikeJog: 'strike foward jog.fbx', // running strike, used by the power run-up
+  // Strikes, picked by shot power: soft, normal, full-blooded.
+  pass: 'soccer-pass.fbx',
+  strikeJog: 'strike foward jog.fbx',
   keeperIdle: 'goalkeeper idle.fbx',
   keeperMiss: 'goalkeeper miss.fbx',
   // Keeper saves. Which side each one goes is read from its root motion at load time,

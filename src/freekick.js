@@ -234,7 +234,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     state = 'runup';
     stadium.crowd.anticipate(true);
     goalkeeper.prepare(settings);
-    taker.startRunup(settings, styleName, direction);
+    taker.startRunup(settings, styleName, direction, pendingShot.power);
   }
 
   const tuning = () => ({ magnus: settings.magnus, drag: settings.drag });

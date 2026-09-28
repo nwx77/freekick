@@ -3,28 +3,33 @@ const STORAGE_KEY = 'freekick-lab-clean-calibration';
 export const DEFAULTS = Object.freeze({
   goalLine: -38.15,
   // The built stadium and goal are generated from these; the pitch scales with goalWidth.
-  goalX: 0.02,
-  goalWidth: 8.56,
-  goalHeight: 2.82,
-  netDepth: 3.45,
+  goalX: 0.24,
+  goalWidth: 9.42,
+  goalHeight: 3.18,
+  netDepth: 3.7,
   postRadius: 0.19,
   showGoalBox: 1,
   kickX: -4.2,
   kickZ: -15.35,
-  ballScale: 1.65,
+  ballScale: 1.6,
   playerScale: 1.16,
   playerX: -0.32,
   playerY: 0,
   playerZ: 0.9,
   playerYaw: 180,
-  kickDistance: 3.35,
+  kickDistance: 4.35,
+  // Kicker vs ball: body distance when placing, and at foot contact (plus sideways offset,
+  // + = his body further to the ball's left, since he strikes with his right foot).
+  placeDistance: -0.01,
+  strikeDistance: 0,
+  strikeSide: 0,
   runupAngle: 39,
-  animationSpeed: 0.9,
-  keeperScale: 1,
-  keeperDepth: 0.2,
+  animationSpeed: 1.35,
+  keeperScale: 1.27,
+  keeperDepth: 3.35,
   // Difficulty: how long after the kick he reacts, and how far past each save clip's
   // own travel he can stretch. Lower reaction / higher reach = harder to beat.
-  keeperReaction: 0.18,
+  keeperReaction: 0.05,
   keeperReach: 1.1,
   // Ball flight: multipliers on real aerodynamics (1 = physically realistic), and how much
   // of the flight path the aim guide draws (1 = all the way to the goal line).
@@ -53,6 +58,9 @@ const SECTIONS = [
     ['playerScale', 'Player scale', .5, 2, .01], ['playerX', 'Model X', -2, 2, .02],
     ['playerY', 'Model Y', -2, 2, .02], ['playerZ', 'Model Z', -2, 2, .02],
     ['playerYaw', 'Model facing', 0, 360, 1],
+    ['placeDistance', 'Place: distance to ball', -2, 1.5, .01],
+    ['strikeDistance', 'Strike: distance to ball', -2, 1.5, .01],
+    ['strikeSide', 'Strike: sideways offset', -1, 1, .01],
     ['animationSpeed', 'Kick animation speed', .4, 3, .05]
   ]],
   ['BALL PHYSICS', [

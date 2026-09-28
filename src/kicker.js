@@ -10,16 +10,24 @@ import { createCharacter, playAnimation, sampleRoot } from './assets.js';
 //   control     multiplies overhit error (above 1 = harder to control)
 //   keeperDelay extra seconds before the keeper reacts
 export const STYLES = {
-  classic: { label: 'CLASSIC', kick: 'kick', runSpeed: 3.4, speedScale: 1, control: 1, keeperDelay: 0, kickSpeed: 1 },
-  power: { label: 'POWER', kick: 'strikeJog', runSpeed: 5.2, speedScale: 1.08, control: 1.35, keeperDelay: 0, kickSpeed: 1.12 },
-  stutter: { label: 'STUTTER', kick: 'kick', runSpeed: 3, speedScale: 0.97, control: 1, keeperDelay: 0.12, kickSpeed: 1, stutter: true }
+  classic: { label: 'CLASSIC', runSpeed: 3.4, speedScale: 1, control: 1, keeperDelay: 0, kickSpeed: 1 },
+  power: { label: 'POWER', runSpeed: 5.2, speedScale: 1.08, control: 1.35, keeperDelay: 0, kickSpeed: 1.12 },
+  stutter: { label: 'STUTTER', runSpeed: 3, speedScale: 0.97, control: 1, keeperDelay: 0.12, kickSpeed: 1, stutter: true }
 };
+
+// Which strike animation to use, by shot power (0–1): a soft side-foot, a normal strike,
+// or a full-blooded running strike.
+const STRIKES = [
+  { upTo: 0.4, clip: 'pass' },
+  { upTo: 0.75, clip: 'kick' },
+  { upTo: Infinity, clip: 'strikeJog' }
+];
+const strikeFor = power => STRIKES.find(s => power <= s.upTo).clip;
 
 const JOG_SPEED = 2.6; // "jog forward" covers ~2.15 m per 0.83 s loop at player scale 1
 const WALK_BACK_RATE = 1.8; // the real walk-back is slow; play it faster
 const PLACE_RATE = 1.4;
 const STRIKE_LEAD = 0.45; // seconds of the kick clip before contact to blend in at (plant step + swing)
-const CONTACT_OFFSET = 0.42; // how far behind the ball his root is at contact
 const STUTTER = { at: 0.55, hold: 0.35, crawl: 0.15 }; // where, how long, how slow
 
 // Foot contact = the moment the kicking foot moves fastest. Measured once at load by
@@ -50,17 +58,46 @@ function findContact(model, mixer, clip) {
   return contact;
 }
 
+// The placing clip is a goalkeeper's goal kick: place, step back, kick. We only want the
+// first part, so find when he's stood back up after crouching over the ball (hips back up
+// to 85% of the way from the lowest point to standing) and stop there.
+function findPlaced(model, mixer, clip) {
+  const hips = model.getObjectByName('mixamorigHips');
+  if (!hips) return { from: clip.duration * 0.25, to: clip.duration * 0.45 };
+  const action = mixer.clipAction(clip);
+  action.reset().play();
+  const heights = [];
+  const step = 1 / 60;
+  const position = new THREE.Vector3();
+  for (let t = 0; t <= clip.duration; t += step) {
+    mixer.setTime(t);
+    model.updateMatrixWorld(true);
+    heights.push(hips.getWorldPosition(position).y);
+  }
+  action.stop();
+  const lowest = heights.indexOf(Math.min(...heights));
+  const standing = heights[0];
+  const recovered = standing - 0.15 * (standing - heights[lowest]);
+  let to = clip.duration * 0.45;
+  for (let i = lowest; i < heights.length; i++) {
+    if (heights[i] >= recovered) { to = i * step; break; }
+  }
+  // from: deepest crouch (ball already down), to: stood back up.
+  return { from: lowest * step, to };
+}
+
 export function createKicker(assets) {
   const root = createCharacter(assets, 0x745cff);
   const model = root.userData.model;
   const mixer = root.userData.mixer;
   // Contact timing for every strike clip a style uses, measured once.
   const strikes = {};
-  for (const name of new Set(Object.values(STYLES).map(s => s.kick))) {
+  for (const { clip: name } of STRIKES) {
     const contactTime = findContact(model, mixer, assets.clips[name]);
     strikes[name] = { contactTime, kickStart: Math.max(0, contactTime - STRIKE_LEAD) };
   }
   let strikeName = 'kick';
+  const placing = findPlaced(model, mixer, assets.clips.placeBall);
   const kickZ = time => sampleRoot(assets.rootMotion[strikeName], time)[1];
 
   let phase = 'stance';
@@ -97,10 +134,18 @@ export function createKicker(assets) {
       .addScaledVector(side, -settings.kickDistance * Math.sin(angle));
   }
 
+  // Face down the run-up line toward the ball. Unlike facing the ball's point, this stays
+  // correct even when his position is set past the ball (negative distances in the panel).
+  const away = new THREE.Vector3(); // from the ball toward the top of the run-up
+  function faceAlongRunup() {
+    face(root.position.x - away.x, root.position.z - away.z);
+  }
+
   function toStance() {
     phase = 'stance';
     root.position.copy(start);
-    face(ball.x, ball.z);
+    away.copy(start).sub(ball).setY(0).normalize();
+    faceAlongRunup();
     playAnimation(root, assets, 'stance', { fade: 0.3 });
   }
 
@@ -109,24 +154,33 @@ export function createKicker(assets) {
     outcome = null;
     run = null;
     if (!intro) return toStance();
-    // Crouch over the ball on the run-up line, place it, then back away to the top of the run-up.
+    // Start crouched over the ball he's just set down, stand up, then back away to the top of the run-up.
     phase = 'placing';
-    const away = start.clone().sub(ball).setY(0).normalize();
-    root.position.copy(ball).addScaledVector(away, 0.55);
-    face(ball.x, ball.z);
-    playAnimation(root, assets, 'placeBall', { loop: false, speed: PLACE_RATE, fade: 0.1 });
+    away.copy(start).sub(ball).setY(0).normalize();
+    root.position.copy(ball).addScaledVector(away, settings.placeDistance);
+    faceAlongRunup();
+    playAnimation(root, assets, 'placeBall', { loop: false, speed: PLACE_RATE, fade: 0, startAt: placing.from });
+  }
+
+  function startWalkBack() {
+    phase = 'walkback';
+    playAnimation(root, assets, 'walkBack', { speed: WALK_BACK_RATE, fade: 0.25 });
   }
 
   function skipIntro() {
     if (phase === 'placing' || phase === 'walkback') toStance();
   }
 
-  function startRunup(settings, styleName, aimDirection) {
+  function startRunup(settings, styleName, aimDirection, power) {
     style = STYLES[styleName];
-    strikeName = style.kick;
+    strikeName = strikeFor(power);
     const { contactTime, kickStart } = strikes[strikeName];
     jogDirection.copy(aimDirection);
-    const end = ball.clone().addScaledVector(aimDirection, -CONTACT_OFFSET);
+    // Where his body is at contact: behind the ball along the shot, shifted to his left of it.
+    const left = new THREE.Vector3(aimDirection.z, 0, -aimDirection.x);
+    const end = ball.clone()
+      .addScaledVector(aimDirection, -settings.strikeDistance)
+      .addScaledVector(left, settings.strikeSide);
     direction.subVectors(end, start).setY(0);
     const total = direction.length();
     direction.normalize();
@@ -146,8 +200,7 @@ export function createKicker(assets) {
   mixer.addEventListener('finished', ({ action }) => {
     const clip = action.getClip();
     if (clip === assets.clips.placeBall && phase === 'placing') {
-      phase = 'walkback';
-      playAnimation(root, assets, 'walkBack', { speed: WALK_BACK_RATE, fade: 0.2 });
+      startWalkBack(); // fallback, in case the cut point is past the end
     } else if (clip === assets.clips[strikeName] && phase === 'kicking') {
       phase = 'jogging';
       playAnimation(root, assets, 'jog', { fade: 0.25 });
@@ -165,13 +218,15 @@ export function createKicker(assets) {
     const scale = model.scale.x / 0.01;
     let event = null;
 
-    if (phase === 'walkback') {
+    if (phase === 'placing' && root.userData.action.time >= placing.to) {
+      startWalkBack(); // ball is down: skip the clip's goal kick and back away
+    } else if (phase === 'walkback') {
       const gap = start.clone().sub(root.position).setY(0);
       const step = clipSpeed('walkBack') * WALK_BACK_RATE * dt;
       if (gap.length() <= step) toStance();
       else {
         root.position.addScaledVector(gap.normalize(), step);
-        face(ball.x, ball.z); // walking backwards: eyes stay on the ball
+        faceAlongRunup(); // walking backwards: still facing the ball
       }
     } else if (phase === 'runup') {
       let target = style.runSpeed * scale;

@@ -1,0 +1,4 @@
+sprint
+walking backwards
+idle standing
+soccer pass
