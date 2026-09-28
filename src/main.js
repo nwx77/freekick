@@ -34,6 +34,7 @@ try {
       contact: document.querySelector('#contact'),
       contactDot: document.querySelector('#contact-dot'),
       shotType: document.querySelector('#shot-type'),
+      spots: document.querySelector('#spots'),
       power: document.querySelector('#power-bar'),
       shoot: document.querySelector('#shoot'),
       reset: document.querySelector('#reset-shot'),

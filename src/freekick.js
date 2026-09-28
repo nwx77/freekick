@@ -445,12 +445,14 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     goalkeeper.update(dt, settings, shot);
   }
 
+  // Behind the ball, on the line from the goal through the ball, so every kick spot is
+  // framed the same way.
   function updateCamera() {
-    camera.position.set(
-      settings.kickX + settings.cameraX,
-      settings.cameraHeight,
-      settings.kickZ + settings.cameraDistance
-    );
+    const back = new THREE.Vector3(settings.kickX - settings.goalX, 0, settings.kickZ - settings.goalLine).normalize();
+    const right = new THREE.Vector3(back.z, 0, -back.x);
+    camera.position.set(settings.kickX, settings.cameraHeight, settings.kickZ)
+      .addScaledVector(back, settings.cameraDistance)
+      .addScaledVector(right, settings.cameraX);
     camera.lookAt(settings.goalX, settings.cameraLookY, settings.goalLine);
   }
 
@@ -535,8 +537,95 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
   }
 
+  // ---------- Kick spots ----------
+  // Real metres from the goal: lateral (− is the camera's left) and distance out from the line.
+  // They're scaled with the pitch, so they stay in the same place on the markings.
+  const SPOTS = {
+    central: { lateral: 0, distance: 20 },
+    left: { lateral: -7, distance: 21 },
+    right: { lateral: 7, distance: 21 },
+    leftEdge: { lateral: -15, distance: 18 },
+    wideRight: { lateral: 22, distance: 13 },
+    long: { lateral: 0, distance: 30 }
+  };
+  const HOTKEYS = { Digit1: 'central', Digit2: 'left', Digit3: 'right', Digit4: 'leftEdge', Digit5: 'wideRight', Digit6: 'long' };
+  let spot = null; // chosen spot; null means use the calibration panel's Ball X / Ball Z
+  let calibrationSpot = { x: settings.kickX, z: settings.kickZ };
+  let picking = false;
+  const pitchScale = () => settings.goalWidth / 7.32;
+
+  function markSpot(name) {
+    for (const button of ui.spots.querySelectorAll('[data-spot]')) {
+      button.classList.toggle('active', button.dataset.spot === name || (button.dataset.spot === 'pick' && picking));
+    }
+  }
+
+  function setSpot(x, z, name = null) {
+    spot = { x, z };
+    settings.kickX = x;
+    settings.kickZ = z;
+    picking = false;
+    document.body.classList.remove('picking');
+    applyWorldSettings();
+    reset();
+    markSpot(name);
+  }
+
+  function choosePreset(name) {
+    if (state !== 'idle') return;
+    const { lateral, distance } = SPOTS[name];
+    const s = pitchScale();
+    setSpot(settings.goalX + lateral * s, settings.goalLine + distance * s, name);
+  }
+
+  function togglePicking() {
+    if (state !== 'idle') return;
+    picking = !picking;
+    document.body.classList.toggle('picking', picking);
+    markSpot(picking ? 'pick' : null);
+    if (picking) showMessage('CLICK THE PITCH', false, 2.5);
+  }
+
+  // A direct free kick has to be outside the penalty area (inside it's a penalty) and on the pitch.
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  function pickSpot(event) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
+    raycaster.setFromCamera(mouse, camera);
+    const point = raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+    if (!point) return;
+    const s = pitchScale();
+    const lateral = (point.x - settings.goalX) / s;
+    const distance = (point.z - settings.goalLine) / s;
+    if (Math.abs(lateral) > 33 || distance < 1 || distance > 45) {
+      showMessage('KEEP IT ON THE PITCH', false, 1.4);
+    } else if (distance < 16.5 && Math.abs(lateral) < 20.16) {
+      showMessage('OUTSIDE THE BOX', false, 1.4);
+    } else {
+      setSpot(point.x, point.z);
+    }
+  }
+
+  ui.spots.addEventListener('click', event => {
+    const button = event.target.closest('[data-spot]');
+    if (!button) return;
+    if (button.dataset.spot === 'pick') togglePicking();
+    else choosePreset(button.dataset.spot);
+    button.blur(); // keep Space for shooting, not re-clicking the button
+  });
+
   function applySettings(nextSettings) {
+    // Keep the chosen spot unless the panel's own Ball X / Ball Z were changed.
+    const panelMoved = nextSettings.kickX !== calibrationSpot.x || nextSettings.kickZ !== calibrationSpot.z;
+    calibrationSpot = { x: nextSettings.kickX, z: nextSettings.kickZ };
     settings = { ...nextSettings };
+    if (panelMoved) {
+      spot = null;
+      markSpot(null);
+    } else if (spot) {
+      settings.kickX = spot.x;
+      settings.kickZ = spot.z;
+    }
     applyWorldSettings();
     reset();
   }
@@ -544,6 +633,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   canvas.addEventListener('pointermove', updateAim);
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
+    if (picking) {
+      pickSpot(event);
+      return;
+    }
     updateAim(event);
     startCharge();
   });
@@ -555,6 +648,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       if (!event.repeat) startCharge();
     }
     if (event.code === 'KeyR') reset();
+    if (HOTKEYS[event.code]) choosePreset(HOTKEYS[event.code]);
+    if (event.code === 'KeyP') togglePicking();
     if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(event.code)) {
       event.preventDefault(); // arrows would otherwise scroll the page
       heldKeys.add(event.code);
