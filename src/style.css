@@ -84,7 +84,7 @@ canvas { display: block; cursor: crosshair; }
   right: 18px;
   bottom: 20px;
   display: grid;
-  grid-template-columns: 150px auto 155px auto;
+  grid-template-columns: auto 155px auto;
   align-items: center;
   gap: 10px;
   padding: 12px;
@@ -117,48 +117,57 @@ canvas { display: block; cursor: crosshair; }
   pointer-events: auto;
   touch-action: none;
 }
-#contact:focus-visible { outline: 1px dashed #7dff79; outline-offset: 4px; }
+#contact:focus-visible { outline: none; }
+/* White corner brackets, drawn just outside the ball. */
 #contact .corner {
   position: absolute;
-  width: 26%;
-  height: 26%;
+  width: 30%;
+  height: 30%;
   border: 0 solid #fff;
-  filter: drop-shadow(0 0 2px #000a);
+  filter: drop-shadow(0 1px 2px #000b);
 }
-#contact .tl { left: 0; top: 0; border-top-width: 2px; border-left-width: 2px; }
-#contact .tr { right: 0; top: 0; border-top-width: 2px; border-right-width: 2px; }
-#contact .bl { left: 0; bottom: 0; border-bottom-width: 2px; border-left-width: 2px; }
-#contact .br { right: 0; bottom: 0; border-bottom-width: 2px; border-right-width: 2px; }
+#contact .tl { left: -6%; top: -6%; border-top-width: 3px; border-left-width: 3px; }
+#contact .tr { right: -6%; top: -6%; border-top-width: 3px; border-right-width: 3px; }
+#contact .bl { left: -6%; bottom: -6%; border-bottom-width: 3px; border-left-width: 3px; }
+#contact .br { right: -6%; bottom: -6%; border-bottom-width: 3px; border-right-width: 3px; }
+/* Hollow white square = the strike point on the ball. */
 #contact-dot {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 7px;
-  height: 7px;
-  margin: -3.5px 0 0 -3.5px;
-  border: 1.5px solid #fff;
-  border-radius: 50%;
-  background: #ffd84a;
-  box-shadow: 0 0 6px #000c;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 4px #000c, inset 0 0 3px #0007;
   pointer-events: none;
 }
 #shot-type {
   position: absolute;
   left: 0;
-  top: calc(var(--size) / 2 + 10px);
+  top: calc(var(--size) / 2 + 9px);
   color: #fff;
   font: italic 900 13px/1 Impact, "Arial Black", sans-serif;
   letter-spacing: .06em;
   white-space: nowrap;
-  text-shadow: 0 1px 4px #000, 0 0 2px #000;
+  text-shadow: 0 2px 4px #000, 0 0 2px #000;
   transform: translateX(-50%);
 }
-.power { color: #aebeb4; font-size: 8px; font-weight: 900; letter-spacing: .12em; }
-.power i { position: relative; display: block; height: 8px; margin-top: 7px; border: 1px solid #ffffff38; transform: skew(-12deg); }
-.power b { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #7dff79, #fff06b 80%); }
-.power b.over { background: linear-gradient(90deg, #7dff79, #fff06b 70%, #ff6155); }
-/* Overhit zone: past it, shots pick up error and can sail over. */
-.power .overhit { position: absolute; top: 0; bottom: 0; left: 85%; right: 0; background: #ff615533; border-left: 1px solid #ff6155; }
+/* Power bar sits under the shot name, centred on the ball. */
+#contact-power {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--size) / 2 + 26px);
+  width: 76px;
+  height: 7px;
+  border: 1px solid #ffffff66;
+  background: #06110cc0;
+  transform: translateX(-50%) skew(-14deg);
+  box-shadow: 0 1px 3px #0009;
+}
+#contact-power b { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #7dff79, #fff06b 80%); }
+#contact-power b.over { background: linear-gradient(90deg, #7dff79, #fff06b 60%, #ff6155); }
+#contact-power .overhit { position: absolute; top: 0; bottom: 0; left: 85%; right: 0; background: #ff61554d; border-left: 1px solid #ff6155; }
 #shoot { padding: 11px 14px; border: 0; border-radius: 5px; color: #06110c; background: #7dff79; cursor: pointer; touch-action: none; }
 #shoot strong, #shoot small { display: block; }
 #shoot strong { font-size: 10px; letter-spacing: .08em; }
@@ -214,7 +223,7 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
   #hud { padding: 11px; }
   .brand { font-size: 18px; }
   #calibration { top: 68px; left: 8px; width: 230px; max-height: 58vh; }
-  #shot-panel { right: 8px; bottom: 9px; grid-template-columns: minmax(110px, 1fr) 125px; width: calc(100vw - 16px); }
+  #shot-panel { right: 8px; bottom: 9px; grid-template-columns: 1fr auto; width: calc(100vw - 16px); }
   #reset-shot { display: none; }
   #hint { display: none; }
 }

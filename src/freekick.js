@@ -77,7 +77,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const GUIDE_POINTS = 400;
   const guide = new THREE.Line(
     new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(GUIDE_POINTS * 3), 3)),
-    new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.35, gapSize: 0.22, transparent: true, opacity: 0.85, depthTest: false })
+    new THREE.LineDashedMaterial({ color: 0xffd23f, dashSize: 0.32, gapSize: 0.2, transparent: true, opacity: 0.9, depthTest: false })
   );
   guide.renderOrder = 9;
   guide.frustumCulled = false;
