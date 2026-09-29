@@ -166,7 +166,7 @@ const vertexShader = /* glsl */ `
     vLocal = uv;
     vSunSide = dot(right, normalize(vec3(uSunDir.x, 0.0, uSunDir.z)));
     // Far stands fade into the stadium haze.
-    vHaze = smoothstep(40.0, 140.0, distance(center.xyz, cameraPosition)) * 0.22;
+    vHaze = smoothstep(70.0, 200.0, distance(center.xyz, cameraPosition)) * 0.1;
     vFold = aRand.x * 6.2831853;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }

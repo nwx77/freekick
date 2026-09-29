@@ -18,7 +18,7 @@ function shadeTree(object) {
 const REAL_GOAL_WIDTH = 7.32;
 const HALF_WIDTH = 34;   // 68 m wide
 const LENGTH = 105;
-const LINE_WIDTH = 0.12;
+const LINE_WIDTH = 0.16;
 
 // Seating bowl: a rounded rectangle around the pitch, offset outward per row.
 const BOWL = { halfX: 43, halfZ: 63.5, radius: 14 };
@@ -62,7 +62,8 @@ function grassMaterial(anisotropy) {
     for (let row = 0; row < h; row++) {
       const z = zMin + (row / h) * span;
       const band = Math.floor(z / (LENGTH / 20));
-      ctx.fillStyle = band % 2 ? 'rgb(206,206,206)' : 'rgb(240,240,240)';
+      // Strong light/dark mowing bands (a brightness mask), like a striped televised pitch.
+      ctx.fillStyle = band % 2 ? 'rgb(150,150,150)' : 'rgb(255,255,255)';
       ctx.fillRect(0, row, w, 1);
     }
     for (let i = 0; i < 1400; i++) {
@@ -85,8 +86,10 @@ function grassMaterial(anisotropy) {
         vec2 farUv = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.31 + 0.17;
         vec4 grassFar = texture2D(map, farUv);
         diffuseColor *= mix(grassNear, grassFar, 0.4);
+        // Deeper, richer green so the white lines stand out, like a real televised pitch.
+        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.2)) * vec3(0.72, 0.92, 0.6) * 1.35;
         // vMapUv / uRepeat recovers the plane's 0–1 UVs for the pitch-wide mask.
-        diffuseColor.rgb *= texture2D(uStripes, vMapUv / uRepeat).rgb * 1.05;`);
+        diffuseColor.rgb *= texture2D(uStripes, vMapUv / uRepeat).rgb;`);
   };
   return material;
 }
@@ -147,7 +150,7 @@ function pitchMarkings() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    color: 0xf2f5f0, roughness: 0.85, side: THREE.DoubleSide,
+    color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.25, roughness: 0.7, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   }));
   mesh.position.y = 0.006;

@@ -501,7 +501,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       held = true;
       velocity.set(0, 0, 0);
       spin.set(0, 0, 0);
-      decide('miss');
+      decide('miss'); // keeper caught it: no goal
       return;
     }
     if (hands && stretched > 0.75 && kmh > 85 && !planned) {
@@ -722,6 +722,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       for (let index = 0; index < steps; index += 1) stepPhysics(dt / steps);
       ball.rotation.x -= velocity.z * dt / Math.max(ballRadius, 0.01);
       ball.rotation.z += velocity.x * dt / Math.max(ballRadius, 0.01);
+      // Landed on the grass outside the goal: it's a miss the instant it touches down.
+      const onGround = ball.position.y <= ballRadius + 0.02;
+      const outsideGoal = ball.position.z > settings.goalLine + ballRadius;
+      if (!outcome && onGround && outsideGoal && flightTime > 0.2) decide('miss');
       const resting = ball.position.y <= ballRadius + 0.001 && velocity.lengthSq() < 0.16;
       if (!outcome && (flightTime > 6 || (flightTime > 1 && resting))) decide('miss');
       if (!outcome) callEarlyMiss();
