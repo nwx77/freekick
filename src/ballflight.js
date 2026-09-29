@@ -16,6 +16,7 @@ const MIN_SPEED = 12; // m/s at zero power
 const MAX_SPEED = 34; // m/s at full power (~122 km/h)
 const MAX_SPIN = 75;  // rad/s (~12 revolutions per second) at full offset and power
 export const OVERHIT = 0.85; // power above this adds error
+const CURL_TOPSPIN = 0.3; // topspin on a full side strike, as a share of the sidespin
 
 // Drag coefficient falls sharply above ~20 m/s (the "drag crisis"), so a fast shot keeps
 // its pace and then bites late as it slows: the dip and late swerve of real free kicks.
@@ -70,7 +71,7 @@ export function simulate(origin, velocity, spin, tuning, { stopZ, maxTime = 4, d
 
 /**
  * Turns the player's inputs into a launch.
- *  - aim: where a clean, spin-free strike at this power would cross the goal line
+ *  - aim: y = height the ball crosses the goal line at; x/z = the line it starts on (spin bends it)
  *  - contact: point on the ball (x right, y up, inside the unit circle)
  *  - power: 0..1 from the meter
  */
@@ -83,12 +84,23 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
   const up = new THREE.Vector3(0, 1, 0);
 
-  // Pick the elevation that sends a spin-free ball through the aim point. Spin then bends the
-  // real shot away from that line, which is exactly what the player has to read.
-  const noSpin = new THREE.Vector3();
+  // Spin. Striking the right side (contact.x > 0) spins the ball about +up, which curls it left;
+  // striking under it (contact.y < 0) gives backspin, which lifts; over the top gives topspin, which dips.
+  // A boot can put far more sidespin on a ball than top or back spin, hence the 0.6. Wrapping the
+  // foot round the side of the ball also rolls it over a little, so curlers carry some topspin
+  // and dip late, like real (and EA FC) free kicks.
+  const spinAmount = MAX_SPIN * (0.35 + 0.65 * power);
+  const spin = new THREE.Vector3()
+    .addScaledVector(up, contact.x * spinAmount)
+    .addScaledVector(right, -(contact.y * 0.6 + Math.abs(contact.x) * CURL_TOPSPIN) * spinAmount);
+
+  // EA FC-style aiming: the marker's height is where the ball actually crosses the goal line,
+  // with its real spin, and its left/right is the line you start it on before it bends. So pick
+  // the elevation by flying the real, spinning ball, not a spin-free one. (Planning without spin
+  // sent wide curlers high: the curl also speeds them toward goal, so they drop less.)
   const heightAt = angle => {
     const v = forward.clone().multiplyScalar(speed * Math.cos(angle)).addScaledVector(up, speed * Math.sin(angle));
-    const result = simulate(origin, v, noSpin, tuning, { stopZ, radius, dt: 1 / 60 });
+    const result = simulate(origin, v, spin, tuning, { stopZ, radius, dt: 1 / 60 });
     return result.crossed ? result.y : -1;
   };
   let low = THREE.MathUtils.degToRad(-3);
@@ -103,14 +115,6 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
   }
   const elevation = (low + high) / 2;
 
-  // Spin. Striking the right side (contact.x > 0) spins the ball about +up, which curls it left;
-  // striking under it (contact.y < 0) gives backspin, which lifts; over the top gives topspin, which dips.
-  // A boot can put far more sidespin on a ball than top or back spin, hence the 0.6.
-  const spinAmount = MAX_SPIN * (0.35 + 0.65 * power);
-  const spin = new THREE.Vector3()
-    .addScaledVector(up, contact.x * spinAmount)
-    .addScaledVector(right, -contact.y * spinAmount * 0.6);
-
   const velocity = forward.clone().multiplyScalar(speed * Math.cos(elevation)).addScaledVector(up, speed * Math.sin(elevation));
   const knuckle = offset < 0.15 && power > 0.6;
   return { velocity, spin, knuckle, overhit: Math.max(0, (power - OVERHIT) / (1 - OVERHIT)), forward, right };
@@ -119,9 +123,10 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
 /** Name for the HUD, from where the ball is being struck. */
 export function shotName(contact, power) {
   const offset = Math.hypot(contact.x, contact.y);
+  // EA FC-style names.
   if (offset < 0.15) return power > 0.6 ? 'KNUCKLEBALL' : 'DRIVEN';
-  if (contact.y < -0.7) return 'CHIP';
-  if (Math.abs(contact.x) > 0.35) return contact.x > 0 ? 'CURLER' : 'TRIVELA';
+  if (contact.y < -0.7) return 'CHIPPED';
+  if (Math.abs(contact.x) > 0.35) return contact.x > 0 ? 'INSIDE FOOT CURLED' : 'OUTSIDE FOOT CURLED';
   if (contact.y > 0.45) return 'DIPPING';
   if (contact.y < -0.35) return 'LOFTED';
   return 'DRIVEN';

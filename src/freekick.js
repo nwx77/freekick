@@ -637,7 +637,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     // Lots of room outside the frame: with real spin a curler can bend 3–4 m, so you often
     // have to aim well wide of the post (or high over the bar for a dipping shot).
     aimTarget.x = THREE.MathUtils.clamp(aimTarget.x, left - 36, right + 36);
-    aimTarget.y = THREE.MathUtils.clamp(aimTarget.y, ballRadius, height + 10);
+    // The marker is now the real crossing height, so a few metres over the bar is plenty.
+    aimTarget.y = THREE.MathUtils.clamp(aimTarget.y, ballRadius, height + 4);
     aimTarget.z = settings.goalLine + 0.02;
     aim.position.copy(aimTarget);
   }
