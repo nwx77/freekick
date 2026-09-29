@@ -87,13 +87,36 @@ export async function loadAssets(onProgress = () => {}) {
   const fbx = new FBXLoader(manager);
   const animationFiles = Object.values(ANIMATIONS);
 
+  // The footballer model, with X Bot as a fallback if it can't load. Both are Mixamo-rigged,
+  // so the shared animations play on either.
+  const loadCharacter = async () => {
+    try {
+      return await fbx.loadAsync('/models/player.fbx');
+    } catch (error) {
+      console.warn('player.fbx failed to load; using X Bot:', error);
+      return fbx.loadAsync('/animations/X%20Bot.fbx');
+    }
+  };
+
   const [character, ...animationSources] = await Promise.all([
-    fbx.loadAsync('/animations/X%20Bot.fbx'),
+    loadCharacter(),
     ...animationFiles.map(file => fbx.loadAsync(`/animations/${encodeURIComponent(file)}`))
   ]);
 
   character.animations.length = 0;
-  character.scale.setScalar(0.01); // Mixamo FBX centimeters to game meters.
+  // Some Mixamo exports prefix bone names (e.g. "PlayerArmature|mixamorigHips" or
+  // "mixamorig:Hips"), so the shared clips (plain "mixamorigHips") can't find them and the
+  // model stays in its T-pose. Strip anything before "mixamorig" so the names line up.
+  // Some Mixamo exports name bones "mixamorig5Hips", "mixamorig:Hips" or "PlayerArmature|mixamorigHips";
+  // the shared clips use plain "mixamorigHips". Normalize any of those to the plain form.
+  character.traverse(node => {
+    const match = node.name?.match(/mixamorig[:0-9]*(.+)$/i);
+    if (match) node.name = 'mixamorig' + match[1];
+  });
+  character.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(character);
+  character.scale.multiplyScalar(1.8 / Math.max(0.001, bounds.getSize(new THREE.Vector3()).y));
+  const baseScale = character.scale.x; // units-per-model-unit; the game scales relative to this
   character.traverse(child => {
     if (!child.isMesh) return;
     child.castShadow = true;
@@ -111,7 +134,7 @@ export async function loadAssets(onProgress = () => {}) {
     clips[name] = clip;
     rootMotion[name] = motion;
   });
-  return { character, clips, rootMotion };
+  return { character, clips, rootMotion, baseScale };
 }
 
 // Classic 32-panel ball (truncated icosahedron) with radius 1; scale it to the ball radius.
@@ -172,10 +195,20 @@ export function createCharacter(assets, color) {
 
   model.traverse(child => {
     if (!child.isMesh) return;
-    const materials = (Array.isArray(child.material) ? child.material : [child.material]).map(material => {
-      const copy = material.clone();
-      if (copy.color) copy.color.lerp(tint, 0.42);
-      return copy;
+    const materials = (Array.isArray(child.material) ? child.material : [child.material]).map(source => {
+      // FBX materials are Phong, which look flat and chalky and ignore the scene's
+      // environment/roof shading. Rebuild them as physical materials, keeping the texture
+      // maps, so the model lights like everything else.
+      const material = new THREE.MeshStandardMaterial({
+        map: source.map ?? null,
+        normalMap: source.normalMap ?? null,
+        color: (source.color ?? new THREE.Color(0xffffff)).clone(),
+        roughness: 0.75,
+        metalness: 0
+      });
+      // A gentle kit tint only where there's no texture (the textured skin/kit keeps its look).
+      if (!material.map) material.color.lerp(tint, 0.5);
+      return material;
     });
     child.material = Array.isArray(child.material) ? materials : materials[0];
   });

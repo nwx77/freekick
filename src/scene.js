@@ -69,10 +69,10 @@ export function createScene(container) {
   // Soft image-based lighting for realistic reflections on the ball, frame, and roof.
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.35;
+  scene.environmentIntensity = 0.55;
   pmrem.dispose();
 
-  scene.add(new THREE.HemisphereLight(0xdbeaff, 0x2a4a2a, 0.7));
+  scene.add(new THREE.HemisphereLight(0xdbeaff, 0x2a4a2a, 0.9));
 
   // Only players, ball, and goal cast shadows, so the shadow map just needs to
   // cover the free-kick area. Game code moves the target to follow the goal.

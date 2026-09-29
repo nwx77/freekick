@@ -72,7 +72,7 @@ export function createKeeper(assets) {
     size: radius
   })).filter(c => c.from && c.to);
 
-  const bodyScale = () => model.scale.x / 0.01; // playerScale × keeperScale
+  const bodyScale = () => model.scale.x / assets.baseScale; // playerScale × keeperScale
   // +1 when the character's own +x points along world +x. Clips record motion in character space.
   const facing = () => Math.cos(model.rotation.y + root.rotation.y);
   const lateralWorld = name => assets.rootMotion[name].lateral * model.scale.x * facing();

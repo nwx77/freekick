@@ -231,7 +231,7 @@ export function createKicker(assets) {
       // Take a few steps after the shot, turning toward where the ball went, then react.
       lookAt = ballRef ? ballRef.clone() : null;
       const toBall = lookAt ? Math.hypot(lookAt.x - root.position.x, lookAt.z - root.position.z) : 0;
-      walkLeft = Math.min(FOLLOW_DISTANCE * model.scale.x / 0.01, Math.max(0, toBall - 2));
+      walkLeft = Math.min(FOLLOW_DISTANCE * model.scale.x / assets.baseScale, Math.max(0, toBall - 2));
       if (walkLeft > 0.2) {
         phase = 'following';
         playAnimation(root, assets, 'walk', { fade: 0.3 });
@@ -253,7 +253,7 @@ export function createKicker(assets) {
   function update(dt, settings, ballAt = null) {
     if (ballAt) ballRef = ballAt;
     mixer.update(dt);
-    const scale = model.scale.x / 0.01;
+    const scale = model.scale.x / assets.baseScale;
     let event = null;
 
     if (phase === 'placing' && root.userData.action.time >= placing.to) {

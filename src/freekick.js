@@ -129,7 +129,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // they shifted his visible body away from where his saves are aimed.
   function configureCharacter(character, scale, offsets = true) {
     const model = character.userData.model;
-    model.scale.setScalar(0.01 * settings.playerScale * scale);
+    model.scale.setScalar(assets.baseScale * settings.playerScale * scale);
     model.position.set(offsets ? settings.playerX : 0, settings.playerY, offsets ? settings.playerZ : 0);
     model.rotation.y = THREE.MathUtils.degToRad(settings.playerYaw);
   }
