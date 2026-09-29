@@ -89,15 +89,20 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
   // A boot can put far more sidespin on a ball than top or back spin, hence the 0.6. Wrapping the
   // foot round the side of the ball also rolls it over a little, so curlers carry some topspin
   // and dip late, like real (and EA FC) free kicks.
+  // Topspin axis points along -right; a ball moving forward with topspin dives (Magnus down).
+  // Striking the TOP of the ball (contact.y > 0) rolls it forward = topspin = dips.
+  // Striking UNDER it (contact.y < 0) is backspin = floats up. Side strikes carry a little topspin.
   const spinAmount = MAX_SPIN * (0.35 + 0.65 * power);
   const spin = new THREE.Vector3()
     .addScaledVector(up, contact.x * spinAmount)
-    .addScaledVector(right, -(contact.y * 0.6 + Math.abs(contact.x) * CURL_TOPSPIN) * spinAmount);
+    .addScaledVector(right, (contact.y * 0.6 - Math.abs(contact.x) * CURL_TOPSPIN) * spinAmount);
 
-  // EA FC-style aiming: the marker's height is where the ball actually crosses the goal line,
-  // with its real spin, and its left/right is the line you start it on before it bends. So pick
-  // the elevation by flying the real, spinning ball, not a spin-free one. (Planning without spin
-  // sent wide curlers high: the curl also speeds them toward goal, so they drop less.)
+  // EA FC-style aiming: the marker's height is where the ball actually crosses the goal line.
+  // But top/back spin should read as a dip or a loft, so bias the crossing height by the spin:
+  // a dipping shot drops below the marker, a lofted one clears above it, before the planner
+  // finds the launch angle that hits that biased height with the real, spinning ball.
+  const spinBias = contact.y * 0.9; // + top (dip under), − bottom (loft over)
+  const targetY = Math.max(radius, aim.y - spinBias);
   const heightAt = angle => {
     const v = forward.clone().multiplyScalar(speed * Math.cos(angle)).addScaledVector(up, speed * Math.sin(angle));
     const result = simulate(origin, v, spin, tuning, { stopZ, radius, dt: 1 / 60 });
@@ -105,12 +110,12 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
   };
   let low = THREE.MathUtils.degToRad(-3);
   let high = THREE.MathUtils.degToRad(42);
-  if (heightAt(high) < aim.y) {
+  if (heightAt(high) < targetY) {
     low = high; // not enough power to get there; loft it as high as it'll go
   } else {
     for (let i = 0; i < 16; i++) {
       const mid = (low + high) / 2;
-      if (heightAt(mid) < aim.y) low = mid; else high = mid;
+      if (heightAt(mid) < targetY) low = mid; else high = mid;
     }
   }
   const elevation = (low + high) / 2;
