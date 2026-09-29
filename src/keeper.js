@@ -261,6 +261,15 @@ export function createKeeper(assets) {
 
   let lying = 0;
 
+  // Caught it: let the catch animation play on a moment so he gathers the ball, then freeze
+  // that pose and hold it until reset. The ball is kept at holdPoint, and his frozen gloves
+  // stop moving, so it sits still.
+  let catching = 0;
+  function catchHold(settings) {
+    phase = 'catching';
+    catching = settings.keeperCatchTime;
+  }
+
   function onGoal() {
     outcome = 'goal';
     // Mid-dive he carries on down (update freezes him on the ground); otherwise react now.
@@ -308,14 +317,19 @@ export function createKeeper(assets) {
       startDive(settings, shot);
     }
 
-    mixer.update(dt);
+    // After a catch, keep animating for keeperCatchTime, then freeze the hold pose.
+    if (phase === 'catching' && (catching -= dt) <= 0) {
+      phase = 'holding';
+      if (root.userData.action) root.userData.action.paused = true;
+    }
+    if (phase !== 'holding') mixer.update(dt); // frozen once he's clutched it
     if (phase === 'dive') {
       if (shot && !outcome) adjustDive(settings, shot, dt);
       followDive();
     }
     updateBeaten(dt, settings);
 
-    // Refresh the body capsules from this frame's pose.
+    // Refresh the body capsules from this frame's pose (the ball is held between the gloves).
     root.updateMatrixWorld(true);
     const scale = bodyScale();
     for (const capsule of capsules) {
@@ -360,5 +374,5 @@ export function createKeeper(assets) {
   // After a goal: until his defeat animation has played out. The reset waits for this.
   const reacting = () => outcome === 'goal' && phase !== 'done';
 
-  return { root, overlay, capsules, reset, prepare, update, onGoal, stretch, holdPoint, planShot, plan: () => plan, reacting };
+  return { root, overlay, capsules, reset, prepare, update, onGoal, catchHold, stretch, holdPoint, planShot, plan: () => plan, reacting };
 }

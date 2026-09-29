@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   missMinTime: 0.6,
   missMaxTime: 1.8,
   keeperLieTime: 0.4,
+  keeperCatchTime: 0.45, // seconds the catch animation plays before he freezes holding the ball
   // Ball flight: multipliers on real aerodynamics (1 = physically realistic), and how much
   // of the flight path the aim guide draws (1 = all the way to the goal line).
   magnus: 1,
@@ -78,7 +79,7 @@ const SECTIONS = [
   ['SCENE TIMING', [
     ['goalMinTime', 'Goal: min time (s)', .3, 6, .1], ['goalMaxTime', 'Goal: max time (s)', .3, 8, .1],
     ['missMinTime', 'Miss: min time (s)', .3, 6, .1], ['missMaxTime', 'Miss: max time (s)', .3, 8, .1],
-    ['keeperLieTime', 'Keeper stays down (s)', 0, 3, .1]
+    ['keeperLieTime', 'Keeper stays down (s)', 0, 3, .1], ['keeperCatchTime', 'Keeper catch hold (s)', 0, 2, .05]
   ]],
   ['KEEPER & CAMERA', [
     ['keeperScale', 'Keeper scale', .5, 2, .01], ['keeperDepth', 'Keeper depth', .2, 4, .05],

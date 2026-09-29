@@ -501,6 +501,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       held = true;
       velocity.set(0, 0, 0);
       spin.set(0, 0, 0);
+      goalkeeper.catchHold(settings); // play the catch a moment, then freeze him holding it
       decide('miss'); // keeper caught it: no goal
       return;
     }
