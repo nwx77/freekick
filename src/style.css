@@ -228,48 +228,29 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
   #hint { display: none; }
 }
 
-/* Kick spot picker */
-#spots {
+/* Mini-pitch kick-spot map */
+#pitch-map {
   position: fixed;
   z-index: 5;
   top: 70px;
   right: 18px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  width: 150px;
+  width: 168px;
   padding: 9px;
   border: 1px solid #ffffff22;
   border-radius: 9px;
   background: #06110ce0;
   backdrop-filter: blur(12px);
 }
-#spots > span { margin-bottom: 2px; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .15em; }
-#spots button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
-  border: 1px solid #ffffff1c;
-  border-radius: 4px;
-  color: #c9d6cc;
-  font-size: 9px;
-  font-weight: 850;
-  letter-spacing: .06em;
-  text-align: left;
-  background: #ffffff06;
-  cursor: pointer;
-}
-#spots button:hover { border-color: #7dff7566; }
-#spots button.active { border-color: #7dff79; color: #07130e; background: #7dff79; }
-#spots button.active kbd { color: #07130e; background: #ffffff88; border-color: transparent; }
-#spots button.pick { margin-top: 3px; border-style: dashed; }
-#spots button.pick.active { color: #07130e; background: #fff06b; border-color: #fff06b; }
-body.picking canvas { cursor: cell; }
+#pitch-map > span { display: block; margin-bottom: 6px; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .12em; }
+#pitch-map svg { display: block; width: 100%; height: 120px; border-radius: 4px; cursor: crosshair; }
+.map-grass { fill: #2f7d3a; }
+.map-lines { fill: none; stroke: #ffffffcc; stroke-width: 0.5; }
+.map-goal { stroke: #ffffff; stroke-width: 1.4; }
+#map-marker { fill: #ffd23f; stroke: #06110c; stroke-width: 0.5; transition: cx .15s, cy .15s; }
 
 @media (max-width: 800px) {
-  #spots { top: auto; bottom: 150px; right: 8px; width: 132px; }
+  #pitch-map { top: auto; bottom: 150px; right: 8px; width: 132px; }
+  #pitch-map svg { height: 92px; }
 }
 
 /* Run-up style picker */
