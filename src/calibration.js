@@ -14,7 +14,7 @@ export const DEFAULTS = Object.freeze({
   ballScale: 1.6,
   playerScale: 1.16,
   playerX: -0.32,
-  playerY: -0.02,
+  playerY: -0.14,
   playerZ: 0.9,
   playerYaw: 180,
   kickDistance: 4.35,
