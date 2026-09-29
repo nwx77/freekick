@@ -4,7 +4,7 @@ import { ROOF_GLSL, roofUniforms } from './roofshade.js';
 // Billboard crowd: one camera-facing card per fan, all in a single instanced draw call.
 // Poses live in a small atlas drawn in code; each fan's colours, height, timing, and
 // reactions are resolved in the vertex/fragment shaders, so there is no per-fan CPU work.
-const FILL = 0.92;
+const FILL = 0.98; // packed: gaps showing grey concrete read as fake
 const CARD_W = 0.64; // metres
 const CARD_H = 1.28;
 const POSES = 4; // 0 seated, 1 clapping, 2 arms up, 3 hands on head
@@ -97,6 +97,10 @@ const vertexShader = /* glsl */ `
   varying vec3 vHair;
   varying float vShade;
   varying vec3 vRoofTint;
+  varying vec2 vLocal;   // 0–1 across/up this fan's card
+  varying float vSunSide; // which side of the card faces the sun (-1..1)
+  varying float vHaze;
+  varying float vFold;
   ${ROOF_GLSL}
 
   void main() {
@@ -139,8 +143,10 @@ const vertexShader = /* glsl */ `
       }
     }
 
-    float size = 0.92 + aRand.y * 0.16;
-    vec4 center = modelMatrix * vec4(aOffset + vec3(0.0, lift + jump + bob, 0.0), 1.0);
+    // Bigger, varied figures that overlap their neighbours, nudged off the perfect seat grid.
+    float size = 0.95 + aRand.y * 0.25;
+    vec3 jitter = vec3((fract(aRand.x * 17.3) - 0.5) * 0.16, 0.0, (fract(aRand.z * 11.7) - 0.5) * 0.12);
+    vec4 center = modelMatrix * vec4(aOffset + jitter + vec3(0.0, lift + jump + bob, 0.0), 1.0);
     float scale = length(modelMatrix[0].xyz);
 
     // Cylindrical billboard: turn to face the camera around the vertical axis only.
@@ -155,8 +161,13 @@ const vertexShader = /* glsl */ `
     vShirt = aShirt;
     vSkin = aSkin;
     vHair = aHair;
-    vShade = 0.85 + aRand.w * 0.3;
+    vShade = 0.8 + aRand.w * 0.3;
     vRoofTint = roofShade(center.xyz + vec3(0.0, 0.9, 0.0)); // sampled at head height
+    vLocal = uv;
+    vSunSide = dot(right, normalize(vec3(uSunDir.x, 0.0, uSunDir.z)));
+    // Far stands fade into the stadium haze.
+    vHaze = smoothstep(40.0, 140.0, distance(center.xyz, cameraPosition)) * 0.22;
+    vFold = aRand.x * 6.2831853;
     gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }
 `;
@@ -170,13 +181,31 @@ const fragmentShader = /* glsl */ `
   varying vec3 vHair;
   varying float vShade;
   varying vec3 vRoofTint;
+  varying vec2 vLocal;
+  varying float vSunSide;
+  varying float vHaze;
+  varying float vFold;
 
   void main() {
     vec4 mask = texture2D(uAtlas, vUv);
-    if (mask.a < 0.5) discard;
+    if (mask.a < 0.08) discard;
     float total = max(mask.r + mask.g + mask.b, 0.001);
     vec3 color = (vShirt * mask.r + vSkin * mask.g + vHair * mask.b) / total;
-    gl_FragColor = vec4(color * vShade * uBrightness * vRoofTint, 1.0);
+
+    // Lit from above: the lower body sits in the shadow of the row in front.
+    float light = mix(0.62, 1.0, smoothstep(0.12, 0.6, vLocal.y));
+    light *= 0.9 + 0.12 * smoothstep(0.55, 0.85, vLocal.y); // shoulders and heads catch the sky
+    // The side facing the sun is a little brighter than the other.
+    light *= 1.0 + 0.18 * vSunSide * (vLocal.x - 0.5) * 2.0;
+    // Creases in clothing, so a shirt isn't one flat colour.
+    light *= 0.9 + 0.1 * sin(vLocal.y * 55.0 + vLocal.x * 17.0 + vFold);
+
+    color *= light * vShade * uBrightness * vRoofTint;
+    color = mix(vec3(dot(color, vec3(0.299, 0.587, 0.114))), color, 0.88); // slightly muted, like a real crowd
+    // Haze toward the bright sky colour (as the stadium fog does), not a murky grey.
+    color = mix(color, vec3(0.45, 0.52, 0.6) * vRoofTint, vHaze);
+    // Soft outlines: with multisampling, alpha becomes partial coverage at the edges.
+    gl_FragColor = vec4(color, smoothstep(0.08, 0.6, mask.a));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -185,9 +214,11 @@ const fragmentShader = /* glsl */ `
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const SKIN = [0x8d5524, 0xc68642, 0xe0ac69, 0xf1c27d, 0xffdbac, 0x5c3a21, 0xa36b43, 0x3b2417].map(c => new THREE.Color(c));
 const HAIR = [0x111111, 0x1c1410, 0x3b2a1e, 0x5a3b22, 0x8a6a3c, 0xb99a62, 0x6e6e6e, 0xc0c0c0].map(c => new THREE.Color(c));
-const CAPS = [0xc8102e, 0xffffff, 0x10213f, 0x1a1a1a].map(c => new THREE.Color(c));
-const CASUAL = [0x10213f, 0x1a1a1a, 0xf2f2f2, 0x6b7076, 0x2458c5, 0x2e7d4a, 0xe8c22a, 0x7a1f2b, 0x3a3f6b, 0xd6d0c0].map(c => new THREE.Color(c));
-const HOME = [new THREE.Color(0xc8102e), new THREE.Color(0xc8102e), new THREE.Color(0xc8102e), new THREE.Color(0xf4f4f4)];
+// Muted, real-world clothing colours: shirt reds are deep and dusty, "white" is off-white,
+// and most casual wear is dark (jackets, hoodies, jeans).
+const CAPS = [0x8a1c26, 0xb9b5ab, 0x1a2233, 0x1a1a1a].map(c => new THREE.Color(c));
+const CASUAL = [0x1b2230, 0x1c1c1e, 0x2a2d33, 0x3d4148, 0x5c6068, 0xa7a39a, 0x2c3f66, 0x33503b, 0x8f7a3a, 0x5a2328, 0x3a3550, 0x6b5a48].map(c => new THREE.Color(c));
+const HOME = [0x8e1b26, 0x8e1b26, 0x7a1822, 0x9c2530, 0xb6b2a8].map(c => new THREE.Color(c));
 
 /**
  * @param seats  seat list from the stadium: { x, y, z, lower } in bowl-local metres
@@ -210,7 +241,8 @@ export function createCrowd(seats, goal) {
     const color = homeEnd
       ? pick(Math.random() < 0.85 ? HOME : CASUAL)
       : pick(Math.random() < 0.3 ? HOME : CASUAL);
-    const shade = seat.lower ? 1 : 0.86; // upper tier sits deeper under the roof
+    // Upper tier sits deeper under the roof; every shirt is a slightly different shade/fade.
+    const shade = (seat.lower ? 1 : 0.9) * (0.88 + Math.random() * 0.24);
     shirt.set([color.r * shade, color.g * shade, color.b * shade], i * 3);
     const s = pick(SKIN);
     skin.set([s.r * shade, s.g * shade, s.b * shade], i * 3);
@@ -238,10 +270,12 @@ export function createCrowd(seats, goal) {
     uEventTime: { value: 0 },
     uEventType: { value: REACTION.none },
     uAnticipation: { value: 0 },
-    uBrightness: { value: 0.72 }, // a touch brighter in the sun, since shaded fans now darken
+    uBrightness: { value: 1.1 }, // sunlit fans read bright; the roof tint supplies the shade contrast
     ...roofUniforms
   };
-  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader }));
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader });
+  material.alphaToCoverage = true; // soft cut-out edges without sorting 30k transparent cards
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false; // the base quad's bounds don't describe the whole crowd
 
   let anticipationTarget = 0;
