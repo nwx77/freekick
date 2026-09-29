@@ -266,6 +266,8 @@ export function createKeeper(assets) {
   // stop moving, so it sits still.
   let catching = 0;
   function catchHold(settings) {
+    // A standing catch (no dive) has no landing to wait for; a diving catch plays down to the
+    // ground before freezing. update() handles the wait.
     phase = 'catching';
     catching = settings.keeperCatchTime;
   }
@@ -317,15 +319,24 @@ export function createKeeper(assets) {
       startDive(settings, shot);
     }
 
-    // After a catch, keep animating for keeperCatchTime, then freeze the hold pose.
-    if (phase === 'catching' && (catching -= dt) <= 0) {
-      phase = 'holding';
-      if (root.userData.action) root.userData.action.paused = true;
+    // After a catch, keep animating until he's had his hold time AND a diving catch has landed
+    // (past the clip's lowest point), so he never freezes floating in the air.
+    if (phase === 'catching') {
+      catching -= dt;
+      const action = root.userData.action;
+      const grounded = !dive || !dive.motion.moves || root.position.y < 0.05 || action.time >= dive.motion.lowTime;
+      if (catching <= 0 && grounded) {
+        phase = 'holding';
+        if (action) action.paused = true;
+        root.position.y = 0;
+      }
     }
     if (phase !== 'holding') mixer.update(dt); // frozen once he's clutched it
     if (phase === 'dive') {
       if (shot && !outcome) adjustDive(settings, shot, dt);
       followDive();
+    } else if (phase === 'catching' && dive) {
+      followDive(); // keep the dive playing out (and coming down) while he gathers it
     }
     updateBeaten(dt, settings);
 
