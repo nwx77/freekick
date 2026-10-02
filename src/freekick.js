@@ -571,6 +571,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
     if (ball.position.y < ballRadius) {
       ball.position.y = ballRadius;
+      // A real bounce (coming down with some speed), not the ball just rolling along the grass.
+      if (velocity.y < -1.5) audio.play('bounce', { volume: Math.min(1, 0.3 + -velocity.y / 10), cooldown: 0.15 });
       // Bounce: grass takes most of the vertical energy.
       velocity.y = velocity.y < -1 ? -velocity.y * 0.35 : 0;
       velocity.x *= 0.85;

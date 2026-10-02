@@ -7,8 +7,11 @@ const FILES = {
   goalCrowd: 'goal-crowd-noise.mp3',
   missCrowd: 'miss-crowd-noise.mp3',
   crossbar: 'hitting-crossbar.mp3', // posts and crossbar
-  kick: 'soccer-kick.mp3' // the strike, and the keeper's touch
+  kick: 'soccer-kick.mp3', // the strike, and the keeper's touch
+  bounce: 'bounce-football.mp3' // the ball bouncing on the grass
 };
+// Per-sound volume multipliers, so quiet source files can be lifted to match the others.
+const GAIN = { goal: 2.2, crossbar: 2, bounce: 1.6 };
 const CROWD_VOLUME = 0.45;
 const CROWD_FADE_IN = 3; // seconds for the background crowd to come up at the start
 const REACTION_FADE_IN = 0.5; // seconds for a cheer or groan to swell in
@@ -69,7 +72,7 @@ export function createAudio() {
     const now = context.currentTime;
     if (now - (lastPlayed[name] ?? -Infinity) < cooldown) return;
     lastPlayed[name] = now;
-    return source(name, volume, { rate: 1 + (Math.random() * 2 - 1) * vary, fadeIn, fadeOut, maxLength });
+    return source(name, volume * (GAIN[name] ?? 1), { rate: 1 + (Math.random() * 2 - 1) * vary, fadeIn, fadeOut, maxLength });
   }
 
   // While a reaction plays, the background crowd dips a little so the two don't stack up

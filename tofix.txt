@@ -1,1 +1,5 @@
-- fix the camerawork
+- add celebrations
+
+we have different run ups as well
+reset ball button as well
+show the keyboard as well
