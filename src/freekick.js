@@ -14,7 +14,6 @@ const PREVIEW_POWER = 0.6; // power the guide assumes until you start charging
 const CONTACT_SPEED = 1.1; // contact cursor travel per second with WASD / arrows
 const KNUCKLE_WOBBLE = 3.5; // m/s² of erratic swerve on a spinless, fast strike
 
-const CLEAR_MISS = 1.5; // m outside the frame at which a shot is called wide/over straight away
 
 // Net surfaces soak up most of the ball's energy instead of bouncing it back out.
 const NET_BOUNCE = 0.05;
@@ -532,25 +531,6 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     showMessage('SAVED', false, 0.6);
   }
 
-  // Don't make the player wait for a shot that can't go in.
-  function callEarlyMiss() {
-    // Saved, or off the woodwork, and now heading back out.
-    if ((saved || hitFrame) && velocity.z > 0.5) return decide('miss');
-    // Clearly wide or over: project the rest of the flight to the goal line.
-    if (flightTime < 0.15) return;
-    const ahead = simulate(ball.position, velocity, spin, tuning(), { stopZ: settings.goalLine, radius: ballRadius, dt: 1 / 60 });
-    if (!ahead.crossed) {
-      if (velocity.z > 0.5) decide('miss'); // going the wrong way entirely
-      return;
-    }
-    const { left, right, height } = goal();
-    const gap = Math.hypot(Math.max(left - ahead.x, ahead.x - right, 0), Math.max(ahead.y - height, 0));
-    if (gap > CLEAR_MISS) {
-      nearMiss = false;
-      decide('miss');
-    }
-  }
-
   function judge() {
     if (outcome) return;
     const { left, right, line, height } = goal();
@@ -805,13 +785,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       for (let index = 0; index < steps; index += 1) stepPhysics(dt / steps);
       ball.rotation.x -= velocity.z * dt / Math.max(ballRadius, 0.01);
       ball.rotation.z += velocity.x * dt / Math.max(ballRadius, 0.01);
-      // Landed on the grass outside the goal: it's a miss the instant it touches down.
-      const onGround = ball.position.y <= ballRadius + 0.02;
-      const outsideGoal = ball.position.z > settings.goalLine + ballRadius;
-      if (!outcome && onGround && outsideGoal && flightTime > 0.2) decide('miss');
-      const resting = ball.position.y <= ballRadius + 0.001 && velocity.lengthSq() < 0.16;
-      if (!outcome && (flightTime > 6 || (flightTime > 1 && resting))) decide('miss');
-      if (!outcome) callEarlyMiss();
+      // A goal (or a wide/over miss) is decided by judge() the moment the ball crosses the
+      // line. Here we only catch shots that never reach the goal: once the ball has nearly
+      // stopped, or after a safety timeout, it's a miss. No prediction, so a shot still
+      // curving in is never wrongly called.
+      const settled = velocity.lengthSq() < 0.3 && ball.position.y <= ballRadius + 0.03;
+      if (!outcome && flightTime > 1 && (settled || flightTime > 6)) decide('miss');
     }
 
     updateKicker(dt);
