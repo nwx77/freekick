@@ -77,8 +77,11 @@ export function simulate(origin, velocity, spin, tuning, { stopZ, maxTime = 4, d
  */
 export function strike({ origin, aim, contact, power, tuning, stopZ, radius, speedScale = 1 }) {
   const offset = Math.min(1, Math.hypot(contact.x, contact.y));
-  // Off-centre strikes transfer less energy into pace, more into spin.
-  const speed = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power) * (1 - 0.18 * offset * offset) * speedScale;
+  // Off-centre strikes transfer less energy into pace, more into spin. Longer-range kicks get
+  // extra pace so they can still be driven in flat instead of only lobbed.
+  const range = Math.hypot(aim.x - origin.x, aim.z - origin.z);
+  const rangeBoost = 1 + THREE.MathUtils.clamp((range - 20) / 20, 0, 1) * 0.25;
+  const speed = (MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power) * (1 - 0.18 * offset * offset) * speedScale * rangeBoost;
 
   const forward = new THREE.Vector3(aim.x - origin.x, 0, aim.z - origin.z).normalize();
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
@@ -108,17 +111,28 @@ export function strike({ origin, aim, contact, power, tuning, stopZ, radius, spe
     const result = simulate(origin, v, spin, tuning, { stopZ, radius, dt: 1 / 60 });
     return result.crossed ? result.y : -1;
   };
-  let low = THREE.MathUtils.degToRad(-3);
-  let high = THREE.MathUtils.degToRad(42);
-  if (heightAt(high) < targetY) {
-    low = high; // not enough power to get there; loft it as high as it'll go
-  } else {
-    for (let i = 0; i < 16; i++) {
-      const mid = (low + high) / 2;
-      if (heightAt(mid) < targetY) low = mid; else high = mid;
+  // Find the FLATTEST launch angle that still reaches the aimed height. The ball's height at
+  // the goal line rises with launch angle up to a peak, then falls, so there can be a low
+  // (driven) and a high (lobbed) solution for the same target; we want the low one, so the
+  // shot isn't always ballooned. Scan from flat upward and take the first angle that reaches it.
+  const MIN_ANGLE = THREE.MathUtils.degToRad(-3);
+  const MAX_ANGLE = THREE.MathUtils.degToRad(58);
+  const STEPS = 30;
+  let elevation = MAX_ANGLE; // fallback: not enough pace, so loft as high as it goes
+  for (let i = 1; i <= STEPS; i++) {
+    const angle = MIN_ANGLE + (MAX_ANGLE - MIN_ANGLE) * (i / STEPS);
+    if (heightAt(angle) >= targetY) {
+      // Refine between this step and the previous one.
+      let lo = MIN_ANGLE + (MAX_ANGLE - MIN_ANGLE) * ((i - 1) / STEPS);
+      let hi = angle;
+      for (let j = 0; j < 12; j++) {
+        const mid = (lo + hi) / 2;
+        if (heightAt(mid) < targetY) lo = mid; else hi = mid;
+      }
+      elevation = (lo + hi) / 2;
+      break;
     }
   }
-  const elevation = (low + high) / 2;
 
   const velocity = forward.clone().multiplyScalar(speed * Math.cos(elevation)).addScaledVector(up, speed * Math.sin(elevation));
   const knuckle = offset < 0.15 && power > 0.6;

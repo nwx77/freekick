@@ -66,11 +66,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   ball.add(ballMesh);
   scene.add(ball);
 
-  const aim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.2, 0.025, 8, 28),
-    new THREE.MeshBasicMaterial({ color: 0x84ff80, depthTest: false })
-  );
-  aim.renderOrder = 10;
+  // Aim target marker. Hidden: the dashed trail already shows where the shot goes, and the
+  // ring at its end looked like a stray circle. Kept as an invisible object so aimTarget still
+  // has something to drive; remove entirely if never re-enabled.
+  const aim = new THREE.Object3D();
+  aim.visible = false;
   scene.add(aim);
 
   // Always-on aim guide: the predicted flight for the current aim, contact, and power.
@@ -718,9 +718,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     const { left, right, height } = goal();
     // Lots of room outside the frame: with real spin a curler can bend 3–4 m, so you often
     // have to aim well wide of the post (or high over the bar for a dipping shot).
-    aimTarget.x = THREE.MathUtils.clamp(aimTarget.x, left - 36, right + 36);
-    // The marker is now the real crossing height, so a few metres over the bar is plenty.
-    aimTarget.y = THREE.MathUtils.clamp(aimTarget.y, ballRadius, height + 4);
+    aimTarget.x = THREE.MathUtils.clamp(aimTarget.x, left - 80, right + 80);
+    // Plenty of headroom above the bar for lofted shots and dippers aimed high.
+    aimTarget.y = THREE.MathUtils.clamp(aimTarget.y, ballRadius, height + 9);
     aimTarget.z = settings.goalLine + 0.02;
     aim.position.copy(aimTarget);
   }
@@ -729,7 +729,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // dot inside and the shot name underneath. Shown only while you're lining up the kick.
   const onScreen = new THREE.Vector3();
   function updateBallCursor() {
-    const show = state === 'idle' && taker.ready();
+    // Show whenever we're lining up: during the intro (placing/walk-back) and the stance.
+    const show = state === 'idle';
     ui.contact.parentElement.classList.toggle('hidden', !show);
     if (!show) return;
     onScreen.copy(ball.position).project(camera);
