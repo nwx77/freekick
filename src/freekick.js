@@ -407,11 +407,20 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
   // Flat net panel. `axis` is the panel's normal axis; the ball is pushed back to
   // whichever side it came from, so the same panel catches shots from inside or outside.
-  function collideNet(axis, planeValue, inBounds) {
+  // `fromInsideOnly` makes the panel one-sided: it only catches a ball coming from the
+  // inside of the net box. The roof uses this so a ball landing on TOP isn't pinned there —
+  // instead it rolls off the back and drops behind the goal.
+  function collideNet(axis, planeValue, inBounds, fromInsideOnly = false) {
     if (!inBounds) return;
     const distance = ball.position[axis] - planeValue;
     if (Math.abs(distance) >= ballRadius) return;
     const side = Math.sign(previous[axis] - planeValue) || Math.sign(distance) || 1;
+    // Roof: side > 0 means the ball is above the roof (resting on top). Don't catch it;
+    // give it a gentle backward/downward nudge so it rolls off the back edge of the net.
+    if (fromInsideOnly && side > 0) {
+      if (velocity.lengthSq() < 1) velocity.z -= 1.2; // roll toward the back of the net (−z)
+      return;
+    }
     ball.position[axis] = planeValue + side * ballRadius;
     const normal = new THREE.Vector3();
     normal[axis] = side;
@@ -437,7 +446,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     collideNet('z', back, withinWidth && y <= height + ballRadius);
     collideNet('x', left, withinDepth && y <= height + ballRadius);
     collideNet('x', right, withinDepth && y <= height + ballRadius);
-    collideNet('y', height, withinDepth && withinWidth);
+    collideNet('y', height, withinDepth && withinWidth, true); // roof is one-sided (inside only)
   }
 
   // The keeper's body is a set of capsules on his bones (torso, arms, legs), refreshed from
@@ -788,7 +797,10 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       // line. Here we only catch shots that never reach the goal: once the ball has nearly
       // stopped, or after a safety timeout, it's a miss. No prediction, so a shot still
       // curving in is never wrongly called.
-      const settled = velocity.lengthSq() < 0.3 && ball.position.y <= ballRadius + 0.03;
+      // Settled = essentially stopped. Checked regardless of height so a ball that comes to
+      // rest anywhere (e.g. snagged on the net) resolves promptly instead of hanging until
+      // the 6 s safety timeout. The > 1 s guard keeps a slow-but-still-moving shot alive.
+      const settled = velocity.lengthSq() < 0.3;
       if (!outcome && flightTime > 1 && (settled || flightTime > 6)) decide('miss');
     }
 
