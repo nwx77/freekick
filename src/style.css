@@ -195,46 +195,56 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
   #calibration { top: 68px; left: 8px; width: 230px; max-height: 58vh; }
 }
 
-/* Mini-pitch kick-spot map */
+/* Mini-pitch kick-spot map — frosted glass HUD panel */
 #pitch-map {
   position: fixed;
   z-index: 5;
   top: 70px;
   right: 18px;
-  width: 168px;
-  padding: 9px;
-  border: 1px solid #ffffff22;
-  border-radius: 9px;
-  background: #06110ce0;
-  backdrop-filter: blur(12px);
+  width: 196px;
+  padding: 11px 11px 12px;
+  border: 1px solid #ffffff30;
+  border-top-color: #ffffff55;
+  border-radius: 14px;
+  background: linear-gradient(150deg, #ffffff26, #ffffff0d 55%, #ffffff07);
+  box-shadow: 0 10px 34px #0006, inset 0 1px 0 #ffffff40;
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
 }
-#pitch-map > span { display: block; margin-bottom: 6px; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .12em; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 #pitch-map svg {
   display: block;
   width: 100%;
-  height: 120px;
-  border-radius: 5px;
+  aspect-ratio: 68 / 40; /* match the viewBox so preserveAspectRatio="none" never distorts */
+  border-radius: 9px;
   cursor: crosshair;
-  box-shadow: inset 0 0 0 1px #ffffff14, inset 0 10px 26px #00140799, 0 2px 6px #0007;
+  background: linear-gradient(150deg, #ffffff1f, #ffffff08);
+  box-shadow: inset 0 0 0 1px #ffffff22, inset 0 1px 0 #ffffff33;
 }
-.map-grass { fill: url(#map-turf); }
-.map-stripes rect { fill: #ffffff; opacity: .06; }
-.map-lines { fill: none; stroke: #ffffffd8; stroke-width: 0.45; stroke-linejoin: round; }
-.map-lines .map-box { stroke-width: 0.4; }
-.map-lines .map-spot { fill: #ffffffd8; stroke: none; }
-.map-goal line { stroke: #ffffff; stroke-width: 1.2; }
-.map-goal rect { fill: none; stroke: #ffffff; stroke-width: 0.4; }
+/* Lines: frosted-white markings on the translucent pitch, no green fill. */
+.map-lines { fill: none; stroke: #ffffffcc; stroke-width: 0.5; stroke-linejoin: round; }
+.map-lines .map-box { stroke: #ffffff9e; stroke-width: 0.42; }
+.map-lines .map-spot { fill: #ffffffcc; stroke: none; }
+/* Flat solid marker, crisp edge, no glow. */
 #map-marker {
-  fill: url(#map-marker-glow);
-  stroke: #06110c;
-  stroke-width: 0.4;
-  filter: drop-shadow(0 0 2.5px #ffcf4dcc);
+  fill: #ffffff;
+  stroke: #0b1f16;
+  stroke-width: 0.5;
   transition: cx .15s, cy .15s;
 }
 
 @media (max-width: 800px) {
-  #pitch-map { top: auto; bottom: 150px; right: 8px; width: 132px; }
-  #pitch-map svg { height: 92px; }
+  #pitch-map { top: auto; bottom: 150px; right: 8px; width: 150px; }
 }
 
 /* ---- Player settings ---- */
