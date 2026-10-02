@@ -8,7 +8,7 @@ export const DEFAULTS = Object.freeze({
   goalHeight: 3.18,
   netDepth: 3.7,
   postRadius: 0.19,
-  showGoalBox: 1,
+  showGoalBox: 0, // dev goal/net outline, off by default
   kickX: -4.2,
   kickZ: -15.35,
   ballScale: 1.6,
@@ -44,7 +44,7 @@ export const DEFAULTS = Object.freeze({
   // of the flight path the aim guide draws (1 = all the way to the goal line).
   magnus: 1,
   drag: 1,
-  guideLength: 1,
+  guideLength: 0, // aim trajectory line hidden by default; toggle "Aim guide" in settings to show it
   cameraX: 0.6,
   cameraHeight: 3.6,
   cameraDistance: 11.2,
@@ -210,6 +210,6 @@ export function createCalibration(container, onChange) {
     try { await navigator.clipboard.writeText(text); } catch { prompt('Copy calibration values:', text); }
   });
   body.append(actions);
-  container.replaceChildren(details);
+  container?.replaceChildren(details); // no container (public build) = settings load but panel stays hidden
   return { settings: { ...settings } };
 }

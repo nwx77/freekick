@@ -38,8 +38,9 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   const heldKeys = new Set();
   let resetTimer = 0;
   let reactionWait = 0;
-  let attempts = 0;
   let goals = 0;
+  let attempts = 0;
+  const updateScore = () => { ui.goals.textContent = `${goals}/${attempts}`; };
   let predictedX = 0;
   let predictedY = 1;
   let held = false; // the keeper has caught it
@@ -200,7 +201,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     spin.set(0, 0, 0);
     ui.power.style.width = '0%';
     ui.power.classList.remove('over');
-    ui.shoot.classList.remove('charging');
+    ui.shoot?.classList.remove('charging');
     placeActors(intro === true);
   }
 
@@ -212,11 +213,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       return;
     }
     charging = true;
-    ui.shoot.classList.add('charging');
+    ui.shoot?.classList.add('charging');
   }
 
   // ---------- Run-up styles ----------
   function markStyle(picked = null) {
+    if (!ui.styles) return; // run-up picker removed from the public build
     for (const button of ui.styles.querySelectorAll('[data-style]')) {
       button.classList.toggle('active', button.dataset.style === runupStyle);
       button.classList.toggle('picked', button.dataset.style === picked);
@@ -233,7 +235,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // The guide can only know a fixed style; Random previews as Classic.
   const previewStyle = () => STYLES[runupStyle] ?? STYLES.classic;
 
-  ui.styles.addEventListener('click', event => {
+  ui.styles?.addEventListener('click', event => {
     const button = event.target.closest('[data-style]');
     if (!button) return;
     selectStyle(button.dataset.style);
@@ -243,7 +245,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   function releaseCharge() {
     if (!charging || state !== 'idle') return;
     charging = false;
-    ui.shoot.classList.remove('charging');
+    ui.shoot?.classList.remove('charging');
     const direction = aimTarget.clone().sub(ball.position);
     direction.y = 0;
     direction.normalize();
@@ -311,7 +313,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     camElapsed = 0;
     shakeCamera(0.12); // the strike
     attempts += 1;
-    ui.attempts.textContent = attempts;
+    updateScore();
   }
 
   // Decide the result once; the ball keeps moving afterwards so it can ripple the net.
@@ -321,15 +323,13 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     camElapsed = 0; // start the result camera beat
     if (result === 'goal') {
       goals += 1;
-      ui.goals.textContent = goals;
+      updateScore();
       shakeCamera(0.4); // goal jolt
       goalkeeper.onGoal();
-      showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
       audio.play('goal', { cooldown: 0, vary: 0, fadeOut: audio.GOAL_FADE_OUT });
       audio.react('goalCrowd');
     } else {
-      showMessage(held ? 'CAUGHT' : saved ? 'SAVED' : hitFrame ? 'OFF THE WOODWORK' : 'MISS', false, 1.1);
       const close = saved || hitFrame || nearMiss;
       stadium.crowd.react(close ? 'ooh' : 'groan');
       audio.react('missCrowd', close ? 1 : 0.6); // a near thing gets the full reaction
@@ -519,7 +519,6 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       velocity.addScaledVector(normal, -impact * 0.5).multiplyScalar(0.7);
       spin.multiplyScalar(0.5);
       knuckle = null;
-      showMessage('FINGERTIPS', false, 0.6);
       return;
     }
     bounce(normal, hands ? 0.5 : 0.28);
@@ -528,7 +527,6 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       velocity.z += velocity.length() * 0.3 * control + 1.5;
       velocity.x += Math.sign(ball.position.x - settings.goalX || 1) * (2 + 3 * stretched);
     }
-    showMessage('SAVED', false, 0.6);
   }
 
   function judge() {
@@ -589,7 +587,6 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   function updateKicker(dt) {
     // The ball leaves the boot on the exact frame the kick animation's foot meets it.
     if (taker.update(dt, settings, ball.position) === 'contact' && state === 'runup') launch();
-    ui.shoot.querySelector('strong').textContent = taker.inIntro() ? 'SKIP' : 'HOLD TO SHOOT';
   }
 
   function updateKeeper(dt) {
@@ -925,15 +922,14 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   ui.contact.addEventListener('pointermove', event => {
     if (ui.contact.hasPointerCapture(event.pointerId)) contactFromPointer(event);
   });
-  ui.shoot.addEventListener('pointerdown', event => { event.stopPropagation(); startCharge(); });
-  ui.shoot.addEventListener('pointerup', event => { event.stopPropagation(); releaseCharge(); });
-  ui.reset.addEventListener('click', reset);
+  ui.reset?.addEventListener('click', reset);
 
   applyWorldSettings();
   reset(true);
   setContact(0, 0);
   markStyle();
+  updateScore();
   // Show the starting spot on the map (default kick position, in real metres from the goal).
   markSpot((settings.kickX - settings.goalX) / pitchScale(), (settings.kickZ - settings.goalLine) / pitchScale());
-  return { update, applySettings, reset };
+  return { update, applySettings, reset, setMute: on => audio.setMute(on) };
 }

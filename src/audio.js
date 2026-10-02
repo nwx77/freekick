@@ -127,11 +127,16 @@ export function createAudio() {
   addEventListener('keydown', unlock);
 
   let muted = false;
+  function setMute(on) {
+    muted = on;
+    master.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.05);
+    return muted;
+  }
   function toggleMute() {
     muted = !muted;
     master.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.05);
     return muted;
   }
 
-  return { play, react, fadeOutReactions, toggleMute, GOAL_FADE_OUT };
+  return { play, react, fadeOutReactions, toggleMute, setMute, GOAL_FADE_OUT };
 }

@@ -1,5 +1,13 @@
 - add celebrations
+- add miss cam
+- add objects
+- add players
+- add different variations
+- etc.
 
-we have different run ups as well
+reminder (if i forge):
+we have DIFFERENT run ups as well
 reset ball button as well
 show the keyboard as well
+we have calibarion to TEST
+

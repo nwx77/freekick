@@ -24,10 +24,6 @@ canvas { display: block; cursor: crosshair; }
   background: linear-gradient(#020704dc, transparent);
 }
 
-.brand { font: italic 900 24px/1 Impact, sans-serif; letter-spacing: .045em; }
-.brand em { color: #7dff79; font-style: inherit; }
-.brand span { display: block; margin-top: 5px; color: #90a497; font: 800 8px/1 Inter, sans-serif; letter-spacing: .25em; }
-
 .score {
   position: absolute;
   top: 14px;
@@ -42,8 +38,6 @@ canvas { display: block; cursor: crosshair; }
 }
 .score strong { display: block; font: 900 30px/.9 Impact, sans-serif; }
 .score small { font-size: 8px; font-weight: 900; letter-spacing: .2em; }
-.attempts { padding: 8px 10px; border: 1px solid #ffffff24; font-size: 10px; font-weight: 850; letter-spacing: .12em; background: #07130eba; }
-.attempts b { color: #7dff79; }
 
 #loading {
   position: fixed;
@@ -78,22 +72,6 @@ canvas { display: block; cursor: crosshair; }
 #message.visible { opacity: 1; transform: translate(-50%, 0) skew(-5deg); }
 #message.good { color: #7dff79; }
 
-#shot-panel {
-  position: fixed;
-  z-index: 5;
-  right: 18px;
-  bottom: 20px;
-  display: grid;
-  grid-template-columns: auto 155px auto;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid #ffffff22;
-  border-radius: 9px;
-  background: #06110ce8;
-  box-shadow: 0 15px 50px #0008;
-  backdrop-filter: blur(12px);
-}
 /* Contact cursor drawn over the ball, like EA FC: corner brackets, a strike dot, and the
    shot name. freekick.js moves it (transform) and sizes it (--size) every frame. */
 .contact-wrap {
@@ -168,13 +146,6 @@ canvas { display: block; cursor: crosshair; }
 #contact-power b { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #7dff79, #fff06b 80%); }
 #contact-power b.over { background: linear-gradient(90deg, #7dff79, #fff06b 60%, #ff6155); }
 #contact-power .overhit { position: absolute; top: 0; bottom: 0; left: 85%; right: 0; background: #ff61554d; border-left: 1px solid #ff6155; }
-#shoot { padding: 11px 14px; border: 0; border-radius: 5px; color: #06110c; background: #7dff79; cursor: pointer; touch-action: none; }
-#shoot strong, #shoot small { display: block; }
-#shoot strong { font-size: 10px; letter-spacing: .08em; }
-#shoot small { margin-top: 2px; font-size: 8px; opacity: .65; }
-#shoot.charging { background: #fff06b; transform: translateY(1px); }
-#reset-shot { padding: 11px 10px; border: 1px solid #ffffff28; border-radius: 5px; color: #c6d3ca; font-size: 9px; font-weight: 850; background: #ffffff08; cursor: pointer; }
-#hint { position: fixed; z-index: 4; right: 20px; bottom: 4px; margin: 0; color: #83958a; font-size: 8px; }
 kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: white; font: 700 8px system-ui; background: #16271e; }
 
 #calibration {
@@ -221,11 +192,7 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
 
 @media (max-width: 800px) {
   #hud { padding: 11px; }
-  .brand { font-size: 18px; }
   #calibration { top: 68px; left: 8px; width: 230px; max-height: 58vh; }
-  #shot-panel { right: 8px; bottom: 9px; grid-template-columns: 1fr auto; width: calc(100vw - 16px); }
-  #reset-shot { display: none; }
-  #hint { display: none; }
 }
 
 /* Mini-pitch kick-spot map */
@@ -242,36 +209,113 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
   backdrop-filter: blur(12px);
 }
 #pitch-map > span { display: block; margin-bottom: 6px; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .12em; }
-#pitch-map svg { display: block; width: 100%; height: 120px; border-radius: 4px; cursor: crosshair; }
-.map-grass { fill: #2f7d3a; }
-.map-lines { fill: none; stroke: #ffffffcc; stroke-width: 0.5; }
-.map-goal { stroke: #ffffff; stroke-width: 1.4; }
-#map-marker { fill: #ffd23f; stroke: #06110c; stroke-width: 0.5; transition: cx .15s, cy .15s; }
+#pitch-map svg {
+  display: block;
+  width: 100%;
+  height: 120px;
+  border-radius: 5px;
+  cursor: crosshair;
+  box-shadow: inset 0 0 0 1px #ffffff14, inset 0 10px 26px #00140799, 0 2px 6px #0007;
+}
+.map-grass { fill: url(#map-turf); }
+.map-stripes rect { fill: #ffffff; opacity: .06; }
+.map-lines { fill: none; stroke: #ffffffd8; stroke-width: 0.45; stroke-linejoin: round; }
+.map-lines .map-box { stroke-width: 0.4; }
+.map-lines .map-spot { fill: #ffffffd8; stroke: none; }
+.map-goal line { stroke: #ffffff; stroke-width: 1.2; }
+.map-goal rect { fill: none; stroke: #ffffff; stroke-width: 0.4; }
+#map-marker {
+  fill: url(#map-marker-glow);
+  stroke: #06110c;
+  stroke-width: 0.4;
+  filter: drop-shadow(0 0 2.5px #ffcf4dcc);
+  transition: cx .15s, cy .15s;
+}
 
 @media (max-width: 800px) {
   #pitch-map { top: auto; bottom: 150px; right: 8px; width: 132px; }
   #pitch-map svg { height: 92px; }
 }
 
-/* Run-up style picker */
-#styles { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 128px; }
-#styles > span { grid-column: 1 / -1; color: #879a8e; font-size: 8px; font-weight: 900; letter-spacing: .13em; }
-#styles button {
-  padding: 5px 3px;
-  border: 1px solid #ffffff1c;
-  border-radius: 3px;
-  color: #c9d6cc;
-  font-size: 8px;
-  font-weight: 850;
-  letter-spacing: .05em;
-  background: #ffffff06;
+/* ---- Player settings ---- */
+#settings-btn {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #ffffff33;
+  border-radius: 7px;
+  color: #d8e6dc;
+  font-size: 17px;
+  line-height: 1;
+  background: #06110cc0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#settings-btn:hover { border-color: #7dff79; color: #7dff79; }
+
+#settings.hidden { display: none; }
+#settings {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #020805cc;
+  backdrop-filter: blur(4px);
+}
+.settings-card {
+  width: min(340px, 90vw);
+  padding: 22px;
+  border: 1px solid #7dff7540;
+  border-radius: 12px;
+  background: #0a1711f2;
+  box-shadow: 0 20px 60px #000a;
+}
+.settings-card h2 { margin: 0 0 16px; font: 900 18px Impact, sans-serif; letter-spacing: .1em; color: #7dff79; }
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #ffffff14;
+  font-size: 13px;
+  font-weight: 650;
+  color: #dce8df;
   cursor: pointer;
 }
-#styles button:hover { border-color: #7dff7566; }
-#styles button.active { border-color: #7dff79; color: #07130e; background: #7dff79; }
-/* With Random selected, this marks the style it rolled for the last shot. */
-#styles button.picked { border-color: #fff06b; box-shadow: inset 0 0 0 1px #fff06b; }
-
-@media (max-width: 800px) {
-  #styles { display: none; }
+.setting small { color: #7f928a; font-weight: 500; }
+.setting select {
+  padding: 6px 8px;
+  border: 1px solid #ffffff2e;
+  border-radius: 5px;
+  color: #f4fff6;
+  background: #06110c;
+  cursor: pointer;
 }
+/* Checkbox styled as a toggle switch */
+.setting input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+.setting i { position: relative; width: 42px; height: 23px; border-radius: 30px; background: #2a3630; transition: .2s; flex: none; }
+.setting i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 17px; height: 17px; border-radius: 50%; background: #9bad9f; transition: .2s; }
+.setting input:checked + i { background: #4ecb56; }
+.setting input:checked + i::after { left: 22px; background: #fff; }
+#settings-close {
+  width: 100%;
+  margin-top: 16px;
+  padding: 11px;
+  border: 0;
+  border-radius: 6px;
+  color: #06110c;
+  font-weight: 900;
+  letter-spacing: .08em;
+  background: #7dff79;
+  cursor: pointer;
+}
+
+/* Hide-UI: keep only the 3D view and the settings button. */
+/* Hide-UI keeps the ball contact cursor (it's part of aiming), just drops the panels/HUD. */
+#app.ui-hidden #hud > :not(#settings-btn),
+#app.ui-hidden #pitch-map,
+#app.ui-hidden #calibration { display: none !important; }
