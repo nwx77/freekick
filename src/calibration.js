@@ -48,7 +48,30 @@ export const DEFAULTS = Object.freeze({
   cameraX: 0.6,
   cameraHeight: 3.6,
   cameraDistance: 11.2,
-  cameraLookY: 1.45
+  cameraLookY: 1.45,
+  // Cinematic camera: broadcast-style shots through the kick (off = fixed set-up view).
+  cinematic: 1,
+  camShake: 1, // strike/goal shake strength
+  // 1. Run-up: slow push-in toward the goal.
+  camZoom: 0.55,
+  camRunupEase: 3,
+  // 2. Flight follow-cam: behind the ball, offset to the side and up (metres); ease = smoothing.
+  camFollow: 5.5,
+  camFollowSide: 2.5,
+  camFollowHeight: 1,
+  camFollowEase: 4.5,
+  // 3. Goal cut: camera position relative to the goal centre (metres) and where it looks.
+  camGoalX: 8,
+  camGoalHeight: 1.4,
+  camGoalZ: -6,
+  camGoalLookY: 1.2,
+  camGoalEase: 6,
+  // 4. Miss: wide view position (metres from goal centre / kick spot) and look height.
+  camMissX: -9.5,
+  camMissHeight: 4.5,
+  camMissZ: 18,
+  camMissLookY: 2,
+  camMissEase: 2.5
 });
 
 const SECTIONS = [
@@ -87,6 +110,24 @@ const SECTIONS = [
     ['keeperReaction', 'Keeper reaction (s)', .05, .6, .01], ['keeperSkill', 'Keeper skill', .3, 1.3, .05],
     ['cameraX', 'Camera X', -10, 10, .1], ['cameraHeight', 'Camera height', 1, 15, .1],
     ['cameraDistance', 'Camera distance', 2, 25, .1], ['cameraLookY', 'Camera look height', 0, 6, .05]
+  ]],
+  ['CINEMATIC CAMERA', [
+    ['cinematic', 'Cinematic camera', 'toggle'], ['camShake', 'Shake strength', 0, 3, .05],
+    ['camZoom', 'Run-up zoom', 0, 4, .05], ['camRunupEase', 'Run-up ease', 1, 10, .5]
+  ]],
+  ['CAM · BALL FOLLOW', [
+    ['camFollow', 'Follow: behind', 0, 20, .5], ['camFollowSide', 'Follow: side', -12, 12, .5],
+    ['camFollowHeight', 'Follow: height', 0, 12, .5], ['camFollowEase', 'Follow: ease', 1, 10, .5]
+  ]],
+  ['CAM · GOAL CUT', [
+    ['camGoalX', 'Goal cam X', -20, 20, .5], ['camGoalHeight', 'Goal cam height', 0, 15, .5],
+    ['camGoalZ', 'Goal cam Z', -20, 20, .5], ['camGoalLookY', 'Goal look height', 0, 6, .25],
+    ['camGoalEase', 'Goal ease', 1, 12, .5]
+  ]],
+  ['CAM · MISS VIEW', [
+    ['camMissX', 'Miss cam X', -30, 30, .5], ['camMissHeight', 'Miss cam height', 0, 25, .5],
+    ['camMissZ', 'Miss cam Z', -20, 30, .5], ['camMissLookY', 'Miss look height', 0, 8, .25],
+    ['camMissEase', 'Miss ease', 1, 8, .5]
   ]]
 ];
 

@@ -174,7 +174,12 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     aim.position.copy(aimTarget);
     rebuildGoalBox();
     placeActors();
-    updateCamera();
+    // Snap the camera straight to the set-up view (no glide from wherever it ended up).
+    const view = setupView();
+    camera.position.copy(view.position);
+    camAim.copy(view.look);
+    camera.lookAt(camAim);
+    camShake.set(0, 0, 0);
   }
 
   // intro: play the place-the-ball + walk-back routine (on a new kick spot), not on retries.
@@ -253,6 +258,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     };
     if (runupStyle === 'random') markStyle(styleName);
     state = 'runup';
+    camElapsed = 0;
     audio.fadeOutReactions(1.5); // last shot's cheer or groan dies down as he runs in
     stadium.crowd.anticipate(true);
     goalkeeper.prepare(settings);
@@ -303,6 +309,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     goalkeeper.planShot(settings, { x: predictedX, y: predictedY, arrival, onTarget, knuckle: Boolean(knuckle), delay: style.keeperDelay });
     state = 'flight';
     flightTime = 0;
+    camElapsed = 0;
+    shakeCamera(0.12); // the strike
     attempts += 1;
     ui.attempts.textContent = attempts;
   }
@@ -311,9 +319,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   function decide(result) {
     if (outcome) return;
     outcome = result;
+    camElapsed = 0; // start the result camera beat
     if (result === 'goal') {
       goals += 1;
       ui.goals.textContent = goals;
+      shakeCamera(0.4); // goal jolt
       goalkeeper.onGoal();
       showMessage('GOAL!', true, 1.6);
       stadium.crowd.react('goal');
@@ -615,15 +625,86 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     goalkeeper.update(dt, settings, shot);
   }
 
-  // Behind the ball, on the line from the goal through the ball, so every kick spot is
-  // framed the same way.
-  function updateCamera() {
+  // ---------- Camera ----------
+  // The set-up view: behind the ball, on the line from the goal through it, framed the same
+  // for every kick spot. This is also the fixed camera when cinematic mode is off.
+  const camAim = new THREE.Vector3(settings.goalX, settings.cameraLookY, settings.goalLine); // eased look-at
+  const camShake = new THREE.Vector3();     // decaying positional shake
+  let camElapsed = 0;                       // time since the current shot started
+  let camSeeded = false;                    // snap to the set-up view on the first frame
+  const shot = { position: new THREE.Vector3(), look: new THREE.Vector3(), ease: 4 };
+
+  // Fills shot.position / shot.look with the behind-the-ball set-up view.
+  function setupView() {
     const back = new THREE.Vector3(settings.kickX - settings.goalX, 0, settings.kickZ - settings.goalLine).normalize();
     const right = new THREE.Vector3(back.z, 0, -back.x);
-    camera.position.set(settings.kickX, settings.cameraHeight, settings.kickZ)
+    shot.position.set(settings.kickX, settings.cameraHeight, settings.kickZ)
       .addScaledVector(back, settings.cameraDistance)
       .addScaledVector(right, settings.cameraX);
-    camera.lookAt(settings.goalX, settings.cameraLookY, settings.goalLine);
+    shot.look.set(settings.goalX, settings.cameraLookY, settings.goalLine);
+    return shot;
+  }
+
+  // Where the camera wants to be this frame, by shot phase. Returns { position, look, ease }.
+  function targetView() {
+    const view = setupView();
+    shot.ease = 4;
+    if (!settings.cinematic) return shot;
+
+    if (state === 'runup') {
+      // 1. Slow zoom in along the set-up line as he runs up.
+      const t = THREE.MathUtils.clamp(camElapsed / 0.6, 0, 1);
+      const toGoal = new THREE.Vector3(settings.goalX - view.position.x, 0, settings.goalLine - view.position.z).setY(0).normalize();
+      view.position.addScaledVector(toGoal, t * settings.camZoom * 3);
+      shot.ease = settings.camRunupEase;
+    } else if (state === 'flight' && outcome !== 'miss') {
+      // 2. Follow the ball: sit behind it on the goal-ward line, offset by the calibration
+      // values, so the camera always faces the goal.
+      const toGoal = new THREE.Vector3(settings.goalX - ball.position.x, 0, settings.goalLine - ball.position.z).setY(0).normalize();
+      const side = new THREE.Vector3(-toGoal.z, 0, toGoal.x);
+      view.position.copy(ball.position)
+        .addScaledVector(toGoal, -settings.camFollow)
+        .addScaledVector(side, settings.camFollowSide)
+        .setY(ball.position.y + settings.camFollowHeight);
+      view.look.copy(ball.position);
+      shot.ease = camElapsed < 1.6 ? settings.camFollowEase : settings.camFollowEase + 1.5;
+    } else if (outcome === 'goal') {
+      // 3. Cut behind the goal, looking back at the net; a small shake is added below.
+      view.position.set(settings.goalX + settings.camGoalX, settings.camGoalHeight, settings.goalLine + settings.camGoalZ);
+      view.look.set(settings.goalX, settings.camGoalLookY, settings.goalLine);
+      shot.ease = settings.camGoalEase;
+    } else if (outcome === 'miss') {
+      // 4. Wide view of the miss.
+      view.position.set(settings.goalX + settings.camMissX, settings.camMissHeight, settings.kickZ + settings.camMissZ);
+      view.look.set(settings.goalX, settings.camMissLookY, (settings.goalLine + settings.kickZ) / 2);
+      shot.ease = settings.camMissEase;
+    }
+    return shot;
+  }
+
+  function updateCamera(dt = 0.016) {
+    camElapsed += dt;
+    const view = targetView();
+    if (!camSeeded) { // first frame: snap straight to the target, no glide from the origin
+      camera.position.copy(view.position);
+      camAim.copy(view.look);
+      camSeeded = true;
+    }
+    // Ease position and look toward the target; a higher ease = snappier (used for the goal cut).
+    const k = 1 - Math.exp(-view.ease * dt);
+    camera.position.lerp(view.position, k);
+    camAim.lerp(view.look, k);
+
+    // Decaying shake, kicked on the strike and on a goal.
+    camShake.multiplyScalar(Math.exp(-dt * 9));
+    if (settings.cinematic) camera.position.add(camShake);
+    camera.lookAt(camAim);
+  }
+
+  // Small random jolt, scaled by the Camera shake setting.
+  function shakeCamera(amount) {
+    const a = amount * settings.camShake;
+    camShake.set((Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a, (Math.random() * 2 - 1) * a);
   }
 
   function updateAim(event) {
@@ -743,7 +824,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
         else reset();
       }
     }
-    updateCamera();
+    updateCamera(dt);
     if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
   }
 
