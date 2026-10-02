@@ -107,6 +107,7 @@ function setupPlayerSettings(game, settings) {
 
   for (const control of [keeper, guide, cinematic, sound]) control.addEventListener('change', apply);
   hideUi.addEventListener('change', () => app.classList.toggle('ui-hidden', hideUi.checked));
+  setupDropdowns(); // custom glass dropdowns drive their paired hidden <select>
 
   const open = on => dialog.classList.toggle('hidden', !on);
   document.querySelector('#settings-btn').addEventListener('click', () => open(true));
@@ -117,6 +118,55 @@ function setupPlayerSettings(game, settings) {
     if (event.code === 'KeyH') { hideUi.checked = !hideUi.checked; app.classList.toggle('ui-hidden', hideUi.checked); }
     if (event.code === 'Escape') open(false);
   });
+}
+
+// Custom glass dropdowns: a visible trigger + list that drive a hidden <select> (the data model),
+// so the rest of the app keeps reading select.value and listening for its change event.
+function setupDropdowns() {
+  for (const dropdown of document.querySelectorAll('.dropdown')) {
+    const select = document.getElementById(dropdown.dataset.for);
+    const trigger = dropdown.querySelector('.dropdown-trigger');
+    const valueLabel = dropdown.querySelector('.dropdown-value');
+    const options = [...dropdown.querySelectorAll('[role="option"]')];
+    if (!select || !trigger || !valueLabel) continue;
+
+    // Reflect the select's current value in the trigger + list (handles restored settings).
+    const syncFromSelect = () => {
+      for (const option of options) {
+        const on = option.dataset.value === select.value;
+        option.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on) valueLabel.textContent = option.textContent;
+      }
+    };
+    syncFromSelect();
+    select.addEventListener('change', syncFromSelect);
+
+    const close = () => {
+      dropdown.classList.remove('open');
+      trigger.setAttribute('aria-expanded', 'false');
+    };
+    trigger.addEventListener('click', event => {
+      event.stopPropagation();
+      const willOpen = !dropdown.classList.contains('open');
+      // Close any other open dropdown first.
+      for (const other of document.querySelectorAll('.dropdown.open')) if (other !== dropdown) other.classList.remove('open');
+      dropdown.classList.toggle('open', willOpen);
+      trigger.setAttribute('aria-expanded', String(willOpen));
+    });
+    for (const option of options) {
+      option.addEventListener('click', () => {
+        if (select.value !== option.dataset.value) {
+          select.value = option.dataset.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        syncFromSelect();
+        close();
+      });
+    }
+    // Click-away and Escape close the list.
+    document.addEventListener('click', event => { if (!dropdown.contains(event.target)) close(); });
+    dropdown.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); trigger.focus(); } });
+  }
 }
 
 const timer = new Timer();

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#06110c" />
   <title>FreeKick Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" />
 </head>
 <body>
   <main id="app">
@@ -18,15 +21,28 @@
     <div id="settings" class="hidden" role="dialog" aria-label="Settings">
       <div class="settings-card">
         <h2>SETTINGS</h2>
-        <label class="setting"><span>Goalkeeper</span>
-          <select id="set-keeper">
+        <div class="setting"><span>Goalkeeper</span>
+          <select id="set-keeper" class="sr-only" aria-hidden="true" tabindex="-1">
             <option value="0.5">Beginner</option>
             <option value="0.75">Amateur</option>
             <option value="0.9" selected>Pro</option>
             <option value="1.1">World Class</option>
             <option value="0">No keeper</option>
           </select>
-        </label>
+          <div class="dropdown" data-for="set-keeper">
+            <button type="button" class="dropdown-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Goalkeeper difficulty">
+              <span class="dropdown-value">Pro</span>
+              <svg class="dropdown-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <ul class="dropdown-list" role="listbox" tabindex="-1">
+              <li role="option" data-value="0.5">Beginner</li>
+              <li role="option" data-value="0.75">Amateur</li>
+              <li role="option" data-value="0.9" aria-selected="true">Pro</li>
+              <li role="option" data-value="1.1">World Class</li>
+              <li role="option" data-value="0">No keeper</li>
+            </ul>
+          </div>
+        </div>
         <label class="setting"><span>Aim guide</span><input type="checkbox" id="set-guide" /><i></i></label>
         <label class="setting"><span>Cinematic camera</span><input type="checkbox" id="set-cinematic" checked /><i></i></label>
         <label class="setting"><span>Sound</span><input type="checkbox" id="set-sound" checked /><i></i></label>
