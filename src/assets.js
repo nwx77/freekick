@@ -89,7 +89,7 @@ export async function loadAssets(onProgress = () => {}) {
 
   // The footballer model, with X Bot as a fallback if it can't load. Both are Mixamo-rigged,
   // so the shared animations play on either.
-  // NOTE: player.glb (18.9MB) is NOT a drop-in replacement — it's a Sketchfab export whose
+  // NOTE: player.glb (18.9MB) is NOT a drop-in replacement - it's a Sketchfab export whose
   // joints are generic (Object_2…) with no mixamorig* names, so the shared Mixamo clips
   // won't bind to it (T-pose). Keep player.fbx, which has the mixamorig rig the clips need.
   const loadCharacter = async () => {

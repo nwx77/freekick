@@ -215,7 +215,7 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
   #calibration { top: 68px; left: 8px; width: 230px; max-height: 58vh; }
 }
 
-/* Mini-pitch kick-spot map — frosted glass HUD panel */
+/* Mini-pitch kick-spot map - frosted glass HUD panel */
 #pitch-map {
   position: fixed;
   z-index: 5;

@@ -551,7 +551,7 @@ function loadInitialSetup() {
       bestScore = 0;
       updateStats();
       setMode('play');
-      showToast(challengeTarget ? `Challenge loaded — beat ${challengeTarget}` : 'Shared setup loaded');
+      showToast(challengeTarget ? `Challenge loaded - beat ${challengeTarget}` : 'Shared setup loaded');
       return;
     } catch {
       history.replaceState(null, '', location.pathname + location.search);
@@ -905,7 +905,7 @@ function setMode(nextMode) {
     challengeTarget = 0;
     challengeEl.hidden = true;
     history.replaceState(null, '', location.pathname + location.search);
-    showToast('Challenge remixed — your copy is now editable');
+    showToast('Challenge remixed - your copy is now editable');
   }
   mode = nextMode;
   gameEl.dataset.mode = mode;

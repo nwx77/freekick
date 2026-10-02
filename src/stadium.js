@@ -177,23 +177,43 @@ function cornerFlags() {
 
 // ---------- Advertising boards ----------
 
+// WELHAN FREEKICK advertising banner: the square logo.png on the left, the wordmark beside it,
+// on a dark gradient. The logo loads async, so we draw the text first and composite the logo in
+// once it's ready, flagging the texture for a GPU re-upload.
 function boardTexture() {
-  return canvasTexture(1024, 128, (ctx, w, h) => {
+  const w = 1024, h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const drawText = () => {
     const gradient = ctx.createLinearGradient(0, 0, 0, h);
     gradient.addColorStop(0, '#0b1d14');
     gradient.addColorStop(1, '#03090b');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, w, h);
     ctx.textBaseline = 'middle';
-    ctx.font = 'italic 900 64px Impact, "Arial Black", sans-serif';
+    ctx.font = '900 56px "Chakra Petch", Impact, "Arial Black", sans-serif';
+    ctx.fillStyle = '#eafff0';
+    ctx.fillText('WELHAN', 150, h / 2 - 2);
     ctx.fillStyle = '#7dff79';
-    ctx.fillText('FREEKICK', 40, h / 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('LAB', 350, h / 2);
-    ctx.font = '800 30px Arial, sans-serif';
-    ctx.fillStyle = '#9fb3a7';
-    ctx.fillText('BUILD · SHOOT · CHALLENGE', 540, h / 2);
-  }, { repeat: true });
+    ctx.fillText('FREEKICK', 440, h / 2 - 2);
+  };
+  drawText();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+
+  const logo = new Image();
+  logo.onload = () => {
+    const size = 104; // square logo fitted to the banner height
+    ctx.drawImage(logo, 24, (h - size) / 2, size, size);
+    texture.needsUpdate = true;
+  };
+  logo.src = '/images/logo.png';
+  return texture;
 }
 
 function adBoards(anisotropy) {

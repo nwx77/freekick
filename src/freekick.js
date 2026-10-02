@@ -409,7 +409,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   // Flat net panel. `axis` is the panel's normal axis; the ball is pushed back to
   // whichever side it came from, so the same panel catches shots from inside or outside.
   // `fromInsideOnly` makes the panel one-sided: it only catches a ball coming from the
-  // inside of the net box. The roof uses this so a ball landing on TOP isn't pinned there —
+  // inside of the net box. The roof uses this so a ball landing on TOP isn't pinned there -
   // instead it rolls off the back and drops behind the goal.
   function collideNet(axis, planeValue, inBounds, fromInsideOnly = false) {
     if (!inBounds) return;
