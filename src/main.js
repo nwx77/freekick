@@ -50,6 +50,7 @@ try {
   });
   loading.classList.add('hidden');
   setupPlayerSettings(game, forPublic(calibration.settings));
+  setupAimPad(game);
 } catch (error) {
   console.error(error);
   loading.querySelector('strong').textContent = 'ASSET LOAD FAILED';
@@ -167,6 +168,66 @@ function setupDropdowns() {
     document.addEventListener('click', event => { if (!dropdown.contains(event.target)) close(); });
     dropdown.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); trigger.focus(); } });
   }
+}
+
+// Touch slingshot pad: drag from the pad centre to aim (angle) and set power (distance),
+// release to shoot. Drives the game's exposed aim/charge API. Pure pointer events, so it
+// works for touch and mouse; shown only on touch/small screens via CSS.
+function setupAimPad(game) {
+  const app = document.querySelector('#app');
+  const pad = document.querySelector('#aim-pad');
+  const base = pad?.querySelector('.aim-pad-base');
+  const knob = pad?.querySelector('.aim-pad-knob');
+  if (!pad || !base) return;
+
+  // Tag touch devices so the pad is shown (CSS also shows it under 800px as a fallback).
+  if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) app.classList.add('touch');
+
+  const MAX = 54; // px: drag radius that maps to full aim/power (just inside the 128px base)
+  let dragging = false;
+
+  const setKnob = (dx, dy) => {
+    knob.style.setProperty('--dx', `${dx}px`);
+    knob.style.setProperty('--dy', `${dy}px`);
+  };
+
+  const move = event => {
+    if (!dragging) return;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = event.clientX - cx;
+    let dy = event.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > MAX) { dx *= MAX / dist; dy *= MAX / dist; } // clamp knob inside the base
+    const power = Math.min(1, dist / MAX);
+    setKnob(dx, dy);
+    // Aim: left/right from dx, height from upward drag (dragging up = aim higher).
+    game.aimNormalized(dx / MAX, -dy / MAX);
+    game.setCharge(power);
+  };
+
+  const end = event => {
+    if (!dragging) return;
+    dragging = false;
+    app.classList.remove('pad-knob-active');
+    if (base.hasPointerCapture?.(event.pointerId)) base.releasePointerCapture(event.pointerId);
+    setKnob(0, 0);
+    game.padRelease();
+  };
+
+  base.addEventListener('pointerdown', event => {
+    if (!game.canShoot()) return;
+    event.preventDefault();
+    dragging = true;
+    app.classList.add('pad-knob-active');
+    base.setPointerCapture?.(event.pointerId);
+    game.startCharge();
+    move(event);
+  });
+  base.addEventListener('pointermove', move);
+  base.addEventListener('pointerup', end);
+  base.addEventListener('pointercancel', end);
 }
 
 const timer = new Timer();

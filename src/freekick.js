@@ -193,6 +193,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     stadium.crowd.calm();
     charge = 0;
     charging = false;
+    padCharging = false;
     flightTime = 0;
     knuckle = null;
     held = false;
@@ -713,6 +714,34 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     aim.position.copy(aimTarget);
   }
 
+  // ---------- Touch slingshot control API ----------
+  // The mobile pad drives these instead of mouse-move + hold. aimNormalized maps a −1..1
+  // thumb position onto a comfortable aim window around the goal (wider than the frame so you
+  // can aim at the posts or lob the bar, but far tighter than the ±80 m mouse range).
+  let padCharging = false;
+  function aimNormalized(nx, ny) {
+    if (state !== 'idle') return;
+    const { left, right, height } = goal();
+    const halfSpan = (right - left) / 2 + 2.4; // a couple of metres past each post
+    aimTarget.x = THREE.MathUtils.clamp(settings.goalX + nx * halfSpan, left - 80, right + 80);
+    aimTarget.y = THREE.MathUtils.clamp(ballRadius + (ny * 0.5 + 0.5) * (height + 2.2), ballRadius, height + 9);
+    aimTarget.z = settings.goalLine + 0.02;
+    aim.position.copy(aimTarget);
+  }
+  // Slingshot power: set directly from drag distance (0..1), not the time ramp. The flag tells
+  // update() to leave `charge` alone while the pad is driving it.
+  function setCharge(value) {
+    if (!charging) return;
+    padCharging = true;
+    charge = THREE.MathUtils.clamp(value, 0, 1);
+    ui.power.style.width = `${charge * 100}%`;
+    ui.power.classList.toggle('over', charge > OVERHIT);
+  }
+  function padRelease() {
+    padCharging = false;
+    releaseCharge();
+  }
+
   // EA FC-style contact cursor: a bracket box drawn over the ball itself, with the strike
   // dot inside and the shot name underneath. Shown only while you're lining up the kick.
   const onScreen = new THREE.Vector3();
@@ -772,7 +801,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   }
 
   function update(dt) {
-    if (charging) {
+    if (charging && !padCharging) { // the touch pad sets power directly from drag distance
       charge = Math.min(1, charge + dt * 0.72);
       ui.power.style.width = `${charge * 100}%`;
       ui.power.classList.toggle('over', charge > OVERHIT);
@@ -943,5 +972,11 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   updateScore();
   // Show the starting spot on the map (default kick position, in real metres from the goal).
   markSpot((settings.kickX - settings.goalX) / pitchScale(), (settings.kickZ - settings.goalLine) / pitchScale());
-  return { update, applySettings, reset, setMute: on => audio.setMute(on) };
+  return {
+    update, applySettings, reset,
+    setMute: on => audio.setMute(on),
+    // Touch slingshot control (see main.js pad wiring):
+    aimNormalized, startCharge, setCharge, padRelease,
+    canShoot: () => state === 'idle' && taker.ready()
+  };
 }

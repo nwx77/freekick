@@ -408,4 +408,50 @@ kbd { padding: 2px 5px; border: 1px solid #87998e66; border-radius: 3px; color: 
 /* Hide-UI keeps the ball contact cursor (it's part of aiming), just drops the panels/HUD. */
 #app.ui-hidden #hud > :not(#settings-btn),
 #app.ui-hidden #pitch-map,
+#app.ui-hidden #aim-pad,
 #app.ui-hidden #calibration { display: none !important; }
+
+/* ---- Touch slingshot aim+power pad (mobile) ---- */
+/* Hidden on desktop; shown when main.js tags #app.touch, or on small screens as a fallback. */
+#aim-pad { display: none; }
+#app.touch #aim-pad,
+.pad-knob-active #aim-pad { display: grid; }
+@media (max-width: 800px) { #aim-pad { display: grid; } }
+
+#aim-pad {
+  position: fixed;
+  z-index: 6;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  justify-items: center;
+  gap: 10px;
+  touch-action: none;
+  pointer-events: auto;
+  user-select: none;
+}
+.aim-pad-base {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  border: 1px solid #ffffff33;
+  border-top-color: #ffffff55;
+  background: radial-gradient(circle at 50% 32%, #ffffff26, #ffffff0b 60%, #ffffff05);
+  box-shadow: 0 10px 34px #0006, inset 0 1px 0 #ffffff40;
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+/* The thumb knob rides to the drag point; JS sets --dx/--dy in px from centre. */
+.aim-pad-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid #ffffff55;
+  background: linear-gradient(150deg, #ffffff40, #ffffff16);
+  box-shadow: 0 4px 14px #0007, inset 0 1px 0 #ffffff66;
+  transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px));
+}
