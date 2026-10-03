@@ -17,8 +17,9 @@ let game;
 // overlays off.
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('calibration');
 const calibrationRoot = devMode ? document.querySelector('#calibration-root') : null;
-// In the public build, force dev-only overlays off no matter what's left in saved calibration.
-const forPublic = settings => devMode ? settings : { ...settings, showGoalBox: 0, guideLength: 0 };
+// In the public build, force the dev-only goal-box overlay off no matter what's left in saved
+// calibration. (The aim guide is a real player option, defaulted on and toggleable in settings.)
+const forPublic = settings => devMode ? settings : { ...settings, showGoalBox: 0 };
 const calibration = createCalibration(calibrationRoot, settings => {
   game?.applySettings(forPublic(settings));
 });
