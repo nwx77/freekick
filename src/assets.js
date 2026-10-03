@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
 const ANIMATIONS = {
@@ -85,18 +87,21 @@ export async function loadAssets(onProgress = () => {}) {
   const manager = new THREE.LoadingManager();
   manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
   const fbx = new FBXLoader(manager);
+  // GLB loader with the Draco decoder (served locally from /draco) for the compressed player.
+  const draco = new DRACOLoader(manager).setDecoderPath('/draco/gltf/');
+  const gltf = new GLTFLoader(manager).setDRACOLoader(draco);
   const animationFiles = Object.values(ANIMATIONS);
 
-  // The footballer model, with X Bot as a fallback if it can't load. Both are Mixamo-rigged,
-  // so the shared animations play on either.
-  // NOTE: player.glb (18.9MB) is NOT a drop-in replacement - it's a Sketchfab export whose
-  // joints are generic (Object_2…) with no mixamorig* names, so the shared Mixamo clips
-  // won't bind to it (T-pose). Keep player.fbx, which has the mixamorig rig the clips need.
+  // The footballer model. player-compressed.glb is player.fbx run through fbx2gltf +
+  // gltf-transform (Draco + webp): 49.6MB -> ~2MB, same mixamorig rig (names like
+  // "mixamorig5:Hips", normalized below), so the shared Mixamo clips still bind. X Bot
+  // (FBX) is the fallback if the GLB fails. The GLB is in metres; the auto-scale to 1.8m
+  // below handles the unit difference from the FBX clips.
   const loadCharacter = async () => {
     try {
-      return await fbx.loadAsync('/models/player.fbx');
+      return (await gltf.loadAsync('/models/player-compressed.glb')).scene;
     } catch (error) {
-      console.warn('player.fbx failed to load; using X Bot:', error);
+      console.warn('player-compressed.glb failed to load; using X Bot:', error);
       return fbx.loadAsync('/animations/X%20Bot.fbx');
     }
   };
@@ -130,10 +135,32 @@ export async function loadAssets(onProgress = () => {}) {
     if (child.isSkinnedMesh) child.frustumCulled = false;
   });
 
+  // Unit reconciliation. The animation clips are FBX exports in centimetres (hip ~105), but
+  // the player model may be in metres (hip ~1.05 — e.g. the GLB build). A clip's bone POSITION
+  // tracks overwrite the skeleton's local bone translations, so if the clip is in cm and the
+  // skeleton is in m, every bone is flung ~100x too far (the model floats off-screen). Measure
+  // the ratio from the Hips rest pose vs the clip's hip height and rescale all position tracks
+  // to the skeleton's units. For the FBX character this ratio is ~1 (already matched).
+  const restHips = character.getObjectByName('mixamorigHips');
+  const clipHipTrack = animationSources[0].animations[0].tracks.find(t => /Hips\.position$/.test(t.name));
+  let clipScale = 1;
+  if (restHips && clipHipTrack) {
+    const restHipY = restHips.position.y;              // skeleton units (bind pose, local)
+    const clipHipY = clipHipTrack.values[1];           // clip units (first keyframe Y)
+    if (Math.abs(clipHipY) > 1e-4 && Math.abs(restHipY) > 1e-6) clipScale = restHipY / clipHipY;
+  }
+
   const clips = {};
   const rootMotion = {};
   Object.keys(ANIMATIONS).forEach((name, index) => {
-    const { clip, motion } = splitRootMotion(animationSources[index].animations[0]);
+    const source = animationSources[index].animations[0];
+    // Rescale position tracks into the skeleton's units before stripping root motion.
+    if (Math.abs(clipScale - 1) > 0.01) {
+      for (const track of source.tracks) {
+        if (/\.position$/.test(track.name)) for (let i = 0; i < track.values.length; i++) track.values[i] *= clipScale;
+      }
+    }
+    const { clip, motion } = splitRootMotion(source);
     clips[name] = clip;
     rootMotion[name] = motion;
   });
