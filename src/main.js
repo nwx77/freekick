@@ -12,9 +12,10 @@ const loadingBar = document.querySelector('#loading-bar');
 const world = createScene(viewport);
 let game;
 
-// Dev calibration panel only mounts with ?calibration in the URL; otherwise it still loads
-// saved settings but renders nothing (public build).
-const devMode = new URLSearchParams(location.search).has('calibration');
+// Calibration panel: automatic in dev, hidden in production (unless ?calibration is in the URL).
+// Either way it still loads saved settings; production just renders no panel and forces dev
+// overlays off.
+const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('calibration');
 const calibrationRoot = devMode ? document.querySelector('#calibration-root') : null;
 // In the public build, force dev-only overlays off no matter what's left in saved calibration.
 const forPublic = settings => devMode ? settings : { ...settings, showGoalBox: 0, guideLength: 0 };
