@@ -47,7 +47,9 @@ try {
       power: document.querySelector('#power-bar'),
       shoot: document.querySelector('#shoot'),
       reset: document.querySelector('#reset-shot'),
-      message: document.querySelector('#message')
+      message: document.querySelector('#message'),
+      replayTag: document.querySelector('#replay-tag'),
+      replayBar: document.querySelector('#replay-bar')
     }
   });
   loading.classList.add('hidden');
@@ -69,6 +71,7 @@ function setupPlayerSettings(game, settings) {
   const guide = document.querySelector('#set-guide');
   const cinematic = document.querySelector('#set-cinematic');
   const sound = document.querySelector('#set-sound');
+  const replays = document.querySelector('#set-replays');
   const hideUi = document.querySelector('#set-hideui');
   const SAVE_KEY = 'freekick-lab-player-settings';
 
@@ -76,6 +79,7 @@ function setupPlayerSettings(game, settings) {
   keeper.value = String(settings.keeperSkill);
   guide.checked = settings.guideLength > 0;
   cinematic.checked = Boolean(settings.cinematic);
+  replays.checked = settings.replays !== 0;
 
   const apply = () => {
     const skill = Number(keeper.value);
@@ -88,10 +92,11 @@ function setupPlayerSettings(game, settings) {
       cinematic: cinematic.checked ? 1 : 0
     });
     game.setMute(!sound.checked);
+    game.setReplays(replays.checked);
     app.classList.toggle('ui-hidden', hideUi.checked);
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        keeper: keeper.value, guide: guide.checked, cinematic: cinematic.checked, sound: sound.checked
+        keeper: keeper.value, guide: guide.checked, cinematic: cinematic.checked, sound: sound.checked, replays: replays.checked
       }));
     } catch { /* storage may be unavailable */ }
   };
@@ -104,11 +109,12 @@ function setupPlayerSettings(game, settings) {
       guide.checked = saved.guide ?? guide.checked;
       cinematic.checked = saved.cinematic ?? cinematic.checked;
       sound.checked = saved.sound ?? true;
+      replays.checked = saved.replays ?? true;
       apply();
     }
   } catch { /* ignore */ }
 
-  for (const control of [keeper, guide, cinematic, sound]) control.addEventListener('change', apply);
+  for (const control of [keeper, guide, cinematic, sound, replays]) control.addEventListener('change', apply);
   hideUi.addEventListener('change', () => app.classList.toggle('ui-hidden', hideUi.checked));
   setupDropdowns(); // custom glass dropdowns drive their paired hidden <select>
 

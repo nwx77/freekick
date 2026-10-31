@@ -44,6 +44,7 @@ export const DEFAULTS = Object.freeze({
   // of the flight path the aim guide draws (1 = all the way to the goal line).
   magnus: 1,
   drag: 1,
+  replays: 1, // goal replays on by default; toggle "Goal replays" in settings
   guideLength: 1, // aim trajectory line on by default; toggle "Aim guide" in settings to hide it
   cameraX: 0.6,
   cameraHeight: 3.6,

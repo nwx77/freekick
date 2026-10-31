@@ -47,6 +47,7 @@
         <label class="setting"><span>Aim guide</span><input type="checkbox" id="set-guide" checked /><i></i></label>
         <label class="setting"><span>Cinematic camera</span><input type="checkbox" id="set-cinematic" checked /><i></i></label>
         <label class="setting"><span>Sound</span><input type="checkbox" id="set-sound" checked /><i></i></label>
+        <label class="setting"><span>Goal replays</span><input type="checkbox" id="set-replays" checked /><i></i></label>
         <label class="setting"><span>Hide interface <small>(H)</small></span><input type="checkbox" id="set-hideui" /><i></i></label>
         <button id="settings-close" type="button">DONE</button>
       </div>
@@ -84,6 +85,12 @@
       </div>
       <span id="shot-type">DRIVEN</span>
       <div id="contact-power"><em class="overhit"></em><b id="power-bar"></b></div>
+    </div>
+
+    <!-- Goal replay bar: bottom-centre during a replay; tap anywhere to skip. -->
+    <div id="replay-tag">
+      <div class="replay-row"><span class="replay-dot"></span>REPLAY<small>tap to skip</small></div>
+      <div class="replay-track"><b id="replay-bar"></b></div>
     </div>
 
     <!-- Touch slingshot: drag to aim (angle) + set power (distance), release to shoot.

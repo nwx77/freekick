@@ -48,6 +48,20 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   let messageTimer = 0;
   let pendingShot = null;
 
+  // ---------- Goal replay ----------
+  // The ball's flown path is recorded each flight frame; on a goal it's played back from a
+  // side-on TV camera. Players are frozen during the replay (their own state machines are too
+  // coupled to the live outcome to re-drive), so only the ball + camera move.
+  let replayEnabled = initialSettings.replays !== 0; // Settings toggle, on by default
+  const RECORD_HZ = 60;                 // frames stored per second of flight
+  const REPLAY_MAX = 4;                 // only ever keep the last few seconds of flight
+  const REPLAY_SPEED = 0.45;            // slow-motion playback rate
+  let recording = [];                   // [{ t, pos:Vector3, rot:Euler }]
+  let recordClock = 0;                  // accumulates dt so we sample at ~RECORD_HZ
+  let replaying = false;
+  let replayTime = 0;                   // playback cursor (seconds into the recording)
+  let goalBeat = 0;                     // short live-goal pause before the replay starts
+
   const velocity = new THREE.Vector3();
   const spin = new THREE.Vector3(); // angular velocity, rad/s
   const acceleration = new THREE.Vector3();
@@ -195,6 +209,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     charging = false;
     padCharging = false;
     flightTime = 0;
+    goalBeat = 0;
+    if (replaying) endReplay();
     knuckle = null;
     held = false;
     pendingShot = null;
@@ -315,6 +331,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     shakeCamera(0.12); // the strike
     attempts += 1;
     updateScore();
+    recording = []; // fresh recording for this shot
+    recordClock = 0;
   }
 
   // Decide the result once; the ball keeps moving afterwards so it can ripple the net.
@@ -336,6 +354,8 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
       audio.react('missCrowd', close ? 1 : 0.6); // a near thing gets the full reaction
     }
     taker.onOutcome(result);
+    // On a goal, hold a short live beat (so you see it hit the net) then play the replay.
+    goalBeat = result === 'goal' && replayEnabled && recording.length >= 2 ? 1.0 : 0;
     // Scene length after the result: at least the min time, then wait for any defeat
     // animation to finish, but never past the max. Set max = min for a fixed length.
     const min = result === 'goal' ? settings.goalMinTime : settings.missMinTime;
@@ -638,6 +658,22 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   function targetView() {
     const view = setupView();
     shot.ease = 4;
+
+    // Goal replay: a side-on TV tracking shot. The camera sits off the side of the pitch,
+    // level with the ball's progress toward goal, and pans to follow it. Runs even if the
+    // player has cinematic mode off, since the replay is itself a cinematic beat.
+    if (replaying) {
+      const side = settings.kickX <= settings.goalX ? 1 : -1; // film from the open side
+      view.position.set(
+        settings.goalX + side * 14,
+        2.2,
+        THREE.MathUtils.lerp(settings.kickZ, settings.goalLine, 0.5) + (ball.position.z - settings.kickZ) * 0.5
+      );
+      view.look.copy(ball.position);
+      shot.ease = 6;
+      return shot;
+    }
+
     if (!settings.cinematic) return shot;
 
     if (state === 'runup') {
@@ -800,7 +836,75 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     guide.material.opacity = result.crossed ? 0.85 : 0.45; // fainter when it won't reach the goal
   }
 
+  // Append the ball's current transform to the recording, sampled at ~RECORD_HZ. Drops the
+  // oldest frames so the buffer only ever holds the last REPLAY_MAX seconds.
+  function recordFrame(dt) {
+    recordClock += dt;
+    if (recordClock < 1 / RECORD_HZ) return;
+    recordClock = 0;
+    const t = recording.length ? recording[recording.length - 1].t + 1 / RECORD_HZ : 0;
+    recording.push({ t, pos: ball.position.clone(), rot: ball.rotation.clone() });
+    while (recording.length > REPLAY_MAX * RECORD_HZ) recording.shift();
+  }
+
+  // Set the ball to its recorded transform at playback time `t` (linear interpolation).
+  function applyReplayFrame(t) {
+    if (!recording.length) return;
+    const end = recording[recording.length - 1].t;
+    const clamped = Math.min(t, end);
+    let i = 1;
+    while (i < recording.length && recording[i].t < clamped) i++;
+    const a = recording[i - 1];
+    const b = recording[Math.min(i, recording.length - 1)];
+    const span = Math.max(1e-4, b.t - a.t);
+    const f = THREE.MathUtils.clamp((clamped - a.t) / span, 0, 1);
+    ball.position.lerpVectors(a.pos, b.pos, f);
+    ball.rotation.set(
+      a.rot.x + (b.rot.x - a.rot.x) * f,
+      a.rot.y + (b.rot.y - a.rot.y) * f,
+      a.rot.z + (b.rot.z - a.rot.z) * f
+    );
+  }
+
+  function startReplay() {
+    if (!replayEnabled || recording.length < 2) return false;
+    replaying = true;
+    replayTime = 0;
+    camElapsed = 0;
+    camSeeded = false; // snap straight to the side-on replay view
+    if (ui.replayBar) ui.replayBar.style.width = '0%';
+    ui.replayTag?.classList.add('visible');
+    return true;
+  }
+
+  function endReplay() {
+    replaying = false;
+    ui.replayTag?.classList.remove('visible');
+    if (ui.replayBar) ui.replayBar.style.width = '0%';
+    camSeeded = false; // snap back to the normal result/setup view
+  }
+
+  // Tap / click / space / enter skips the replay.
+  function skipReplay() {
+    if (replaying) endReplay();
+  }
+
   function update(dt) {
+    // ----- Goal replay playback: ball + camera only, players frozen, in slow motion -----
+    if (replaying) {
+      replayTime += dt * REPLAY_SPEED;
+      applyReplayFrame(replayTime);
+      stadium.crowd.update(dt);
+      updateCamera(dt);
+      const end = recording[recording.length - 1].t;
+      // Progress bar: 0..1 across the flight, filling as the slow-mo playback advances.
+      if (ui.replayBar) ui.replayBar.style.width = `${Math.min(100, (replayTime / Math.max(end, 1e-3)) * 100)}%`;
+      // Hold the final frame a brief beat, then end and let the normal reset countdown run.
+      if (replayTime > end + 0.4) endReplay();
+      if (messageTimer > 0 && (messageTimer -= dt) <= 0) ui.message.className = '';
+      return;
+    }
+
     if (charging && !padCharging) { // the touch pad sets power directly from drag distance
       charge = Math.min(1, charge + dt * 0.72);
       ui.power.style.width = `${charge * 100}%`;
@@ -816,12 +920,14 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     if (state === 'flight' && held) {
       goalkeeper.holdPoint(ball.position); // in his gloves
       flightTime += dt;
+      recordFrame(dt);
     } else if (state === 'flight') {
       flightTime += dt;
       const steps = Math.ceil(dt / (1 / 240));
       for (let index = 0; index < steps; index += 1) stepPhysics(dt / steps);
       ball.rotation.x -= velocity.z * dt / Math.max(ballRadius, 0.01);
       ball.rotation.z += velocity.x * dt / Math.max(ballRadius, 0.01);
+      recordFrame(dt);
       // A goal (or a wide/over miss) is decided by judge() the moment the ball crosses the
       // line. Here we only catch shots that never reach the goal: once the ball has nearly
       // stopped, or after a safety timeout, it's a miss. No prediction, so a shot still
@@ -835,7 +941,14 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
 
     updateKicker(dt);
     stadium.crowd.update(dt);
-    if (resetTimer > 0) {
+
+    // After a goal, hold a short live beat so you see it hit the net, then roll the replay.
+    if (goalBeat > 0) {
+      goalBeat -= dt;
+      if (goalBeat <= 0 && startReplay()) return;
+    }
+
+    if (resetTimer > 0 && !replaying) {
       resetTimer -= dt;
       if (resetTimer <= 0) {
         // Let a defeat reaction finish before resetting, with a safety cap.
@@ -894,7 +1007,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
     const lateral = ((event.clientX - rect.left) / rect.width) * 68 - 34; // −34..34 m
     const distance = ((event.clientY - rect.top) / rect.height) * 40;     // 0..40 m out
     if (distance < 16.5 && Math.abs(lateral) < 20.16) {
-      showMessage('OUTSIDE THE BOX', false, 1.4);
+      showMessage('', false, 1.4);
       return;
     }
     if (distance < 1) return; // on the goal line
@@ -922,12 +1035,20 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   canvas.addEventListener('pointermove', updateAim);
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
+    if (replaying) { skipReplay(); return; } // tap the pitch to skip the replay
     updateAim(event);
     startCharge();
   });
+  // Tapping the replay tag itself also skips.
+  ui.replayTag?.addEventListener('pointerdown', skipReplay);
   addEventListener('pointerup', releaseCharge);
   addEventListener('keydown', event => {
     if (event.target.matches?.('input[type="number"], input[type="text"], textarea')) return;
+    if (replaying && (event.code === 'Space' || event.code === 'Enter' || event.code === 'Escape')) {
+      event.preventDefault();
+      skipReplay();
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       if (!event.repeat) startCharge();
@@ -975,6 +1096,7 @@ export function createFreeKick({ scene, camera, renderer, sun, canvas, assets, u
   return {
     update, applySettings, reset,
     setMute: on => audio.setMute(on),
+    setReplays: on => { replayEnabled = on; if (!on && replaying) endReplay(); },
     // Touch slingshot control (see main.js pad wiring):
     aimNormalized, startCharge, setCharge, padRelease,
     canShoot: () => state === 'idle' && taker.ready()
